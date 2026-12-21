@@ -2025,7 +2025,7 @@
   </script>
 <script>
 document.addEventListener('click', async (e)=>{
-  if(e.target.id!=='btnShare') return;
+  if(!e.target.closest('#btnShare')) return;
   const url=location.href;
   if(navigator.share){ try{ await navigator.share({title:'Protector', url}); }catch(_){} }
   else { try{ await navigator.clipboard.writeText(url); alert('링크가 복사됐어요: '+url); }catch(_){ prompt('링크를 복사하세요', url); } }
