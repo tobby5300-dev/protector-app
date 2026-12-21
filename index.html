@@ -8,6 +8,8 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -121,6 +123,14 @@
       </nav>
 
       <div class="flex items-center gap-2">
+        <button id="btnOpenQna" title="자주 묻는 질문 · Q&A 도움말" class="px-2 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition flex items-center gap-1 whitespace-nowrap">
+          <i data-lucide="help-circle" class="w-3.5 h-3.5"></i>
+          <span class="hidden lg:inline">Q&A</span>
+        </button>
+        <button id="btnOpenAuth" title="간편가입 · 본인인증" class="px-2 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition flex items-center gap-1 whitespace-nowrap">
+          <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+          <span class="hidden xl:inline" id="authHeaderLabel">인증됨</span>
+        </button>
         <button id="btnShare" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition whitespace-nowrap">공유하기</button>
         <button id="btnDbConfig" title="Supabase 실시간 DB 연결 설정" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap">
           <span id="dbStatusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
@@ -134,6 +144,14 @@
       </div>
     </div>
   </header>
+
+  <!-- Offline / Sync Retry Banner -->
+  <div id="syncBanner" class="hidden bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900">
+    <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
+      <span id="syncBannerText" class="font-medium"></span>
+      <button id="btnRetrySync" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold shrink-0 hover:bg-amber-700">지금 재시도</button>
+    </div>
+  </div>
 
   <!-- Main Workspace -->
   <main id="appRoot" class="min-h-[calc(100vh-56px)]"></main>
@@ -279,6 +297,8 @@
               refundAmount: 0,
               reviewed: false,
               alert: null,
+              route: { pickup: [37.366280, 127.108120], hospital: [37.352238, 127.123081] },
+              liveLocation: { lat: 37.358500, lng: 127.116200, updatedAt: '14:15:00', source: 'GPS' },
               medicalMemo: '오후 2시 15분 정형외과 접수 완료. 엑스레이 촬영 대기 중이며, 통증 완화제 처방 예정.',
               messages: [
                 { sender: 'manager', text: '안녕하세요 보호자님, 정자동 자택 앞에서 어르신 뵙고 병원 출발했습니다.', time: '13:42' },
@@ -401,12 +421,22 @@
               ]
             }
           ],
+          faqs: [
+            { id: 'fq-1', category: '가입·인증', q: '카카오·네이버·토스나 휴대폰으로 바로 가입할 수 있나요?', a: '네, 상단 인증 버튼이나 마이 탭에서 카카오·네이버·토스 간편로그인 또는 휴대폰 번호 인증으로 간편하게 시작할 수 있습니다. (현재 프로토타입은 시뮬레이션 인증이며, 실서비스 배포 시 각 플랫폼 OAuth·PASS API를 연결합니다.)', author: '운영팀', answered: true },
+            { id: 'fq-2', category: '예약·결제', q: '진료가 예상보다 길어지면 추가 요금은 어떻게 정산되나요?', a: '동행 완료 시 매니저가 초과 시간·택시비 등 추가 비용을 입력하면 보호자에게 합산 정산 내역이 즉시 공유됩니다.', author: '운영팀', answered: true },
+            { id: 'fq-3', category: '실시간 위치', q: '배달의 민족처럼 매니저 위치를 실시간으로 볼 수 있나요?', a: '네, 동행이 배정·진행 중이면 보호자 홈 상단 지도에서 출발지·병원·매니저 현재 위치와 남은 거리를 확인할 수 있습니다. 웹 환경에서는 매니저가 화면을 켜 둔 상태에서만 자동 GPS 전송이 유지됩니다.', author: '운영팀', answered: true },
+            { id: 'fq-4', category: '취소·환불', q: '예약을 취소하면 환불은 얼마나 되나요?', a: '예약 시작 24시간 이전은 100% 전액, 12~24시간 사이는 50%, 12시간 미만은 환불 불가로 자동 계산됩니다. 이미 출발한 진행 중 건은 중재 요청을 통해 운영팀이 확인합니다.', author: '운영팀', answered: true },
+            { id: 'fq-5', category: '개인정보·보안', q: '환자 실명과 집 주소, 위치 정보는 안전하게 보호되나요?', a: '매니저가 배정되기 전에는 환자 성명과 상세 주소(동·호수)를 마스킹합니다. 또한 동행 완료·취소 즉시 실시간 GPS 좌표는 자동 파기되며, 마이 탭에서 진료 메모 파기나 기기 정보 삭제를 직접 실행할 수 있습니다.', author: '운영팀', answered: true }
+          ],
           notices: [
             { id: 'n-1', title: '[공지] 24시간 기준 취소·환불 규정 통합 안내', date: '2026-12-15', body: '예약 시작 24시간 전 100%, 12~24시간 전 50%, 12시간 미만 취소 시 환불 불가로 자동 계산됩니다.' },
             { id: 'n-2', title: '[업데이트] 귀가 오류·긴급 SOS 실시간 관제 기능 오픈', date: '2026-12-10', body: '매니저·보호자 앱에서 비상 알림을 보내면 관리자 웹에 즉시 경보가 표시되어 빠르게 대응합니다.' }
           ],
           reports: [
             { id: 'rp-1', target: '커뮤니티 게시글 cm-2', reporter: '자동필터', reason: '문의 유형 확인', status: '처리완료', date: '2026-12-19' }
+          ],
+          auditLogs: [
+            { id: 'al-0', at: '2026-12-21 15:00:00', actor: '시스템', action: '초기화', target: '개인정보 마스킹·최소수집 정책 활성화' }
           ],
           payouts: [
             { id: 'po-1', managerId: 'm-1', managerName: '이서연', amount: 150000, status: '지급완료', date: '2026-12-14' }
@@ -523,6 +553,254 @@
         return state.managers.find(m => m.id === state.currentManagerId) || state.managers[0];
       }
 
+      function maskName(name) {
+        const str = String(name || '').trim();
+        if (!str) return '';
+        const parenIdx = str.indexOf(' (');
+        const core = parenIdx > 0 ? str.slice(0, parenIdx) : str;
+        const suffix = parenIdx > 0 ? str.slice(parenIdx) : '';
+        if (core.length <= 1) return core + suffix;
+        if (core.length === 2) return core[0] + '*' + suffix;
+        return core[0] + '*'.repeat(core.length - 2) + core[core.length - 1] + suffix;
+      }
+
+      function maskAddress(addr, revealFull = false) {
+        const str = String(addr || '').trim();
+        if (revealFull || !str) return str;
+        // Show only 시/구/동 level before matching to prevent home address exposure
+        const parts = str.split(/\s+/);
+        if (parts.length >= 3) return `${parts[0]} ${parts[1]} ${parts[2]} (상세 주소 매칭 후 공개)`;
+        return str.replace(/[0-9-]+/g, '***');
+      }
+
+      function maskBank(bank) {
+        return String(bank || '').replace(/\d{2,6}-\d{0,4}-?\d{2,6}/g, (m) => {
+          const digits = m.replace(/\D/g, '');
+          return '***-' + digits.slice(-4);
+        });
+      }
+
+      function addAuditLog(actor, action, target) {
+        if (!Array.isArray(state.auditLogs)) state.auditLogs = [];
+        state.auditLogs.unshift({
+          id: 'al-' + Date.now() + '-' + Math.floor(Math.random() * 100),
+          at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+          actor,
+          action,
+          target
+        });
+        if (state.auditLogs.length > 100) state.auditLogs = state.auditLogs.slice(0, 100);
+      }
+
+      function maskPhone(phone) {
+        const digits = String(phone || '').replace(/\D/g, '');
+        if (digits.length === 11) return `${digits.slice(0,3)}-****-${digits.slice(7)}`;
+        if (digits.length === 10) return `${digits.slice(0,3)}-***-${digits.slice(6)}`;
+        return String(phone || '').replace(/(\d{2,3})-(\d{3,4})-(\d{4})/, '$1-****-$3');
+      }
+
+      function hasScheduleConflict(mgrId, targetBooking) {
+        const startA = new Date(`${targetBooking.date}T${targetBooking.time}:00`).getTime();
+        const endA = startA + Number(targetBooking.hours || 2) * 3600000;
+        if (Number.isNaN(startA)) return null;
+        return state.bookings.find(b => {
+          if (b.id === targetBooking.id || b.managerId !== mgrId) return false;
+          if (b.status !== '배정완료' && b.status !== '진행중') return false;
+          const startB = new Date(`${b.date}T${b.time}:00`).getTime();
+          const endB = startB + Number(b.hours || 2) * 3600000;
+          return startA < endB && endA > startB;
+        }) || null;
+      }
+
+      function recalcManagerRating(mgrId) {
+        const mgr = state.managers.find(m => m.id === mgrId);
+        if (!mgr) return;
+        const reviewed = state.bookings.filter(b => b.managerId === mgrId && b.reviewed && Number(b.rating) > 0);
+        if (reviewed.length === 0) return;
+        // Blend historical baseline gently with real submitted reviews so live ratings always shift accurately
+        const baseWeight = Math.min(5, Math.max(1, mgr.completedCount - reviewed.length));
+        const baseAvg = Number(mgr.rating || 4.7);
+        const sumNew = reviewed.reduce((acc, b) => acc + Number(b.rating), 0);
+        mgr.rating = Math.round(((baseAvg * baseWeight + sumNew) / (baseWeight + reviewed.length)) * 10) / 10;
+      }
+
+      function exportBookingsCsv() {
+        const header = ['예약번호','유형','날짜','시간','병원','환자','보호자','매니저','결제액','추가비용','환불액','상태'];
+        const rows = state.bookings.map(b => [
+          b.id, b.type, b.date, b.time, b.hospital, maskName(b.patientName), maskName(b.guardianName),
+          b.managerName || '미배정', b.totalPrice, b.extraPrice || 0, b.refundAmount || 0, b.status
+        ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+        addAuditLog('관리자', 'CSV 내보내기(비식별)', `${state.bookings.length}건`);
+        saveState();
+        const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `protector_bookings_${new Date().toISOString().slice(0,10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        toast('예약 내역 CSV 파일이 내려받기되었습니다.', 'success');
+      }
+
+      const DEFAULT_ROUTE = { pickup: [37.366280, 127.108120], hospital: [37.352238, 127.123081] };
+      let liveMapInstances = {};
+      let gpsSimTimer = null;
+      let gpsSimBookingId = null;
+
+      function ensureBookingCoords(b) {
+        if (!b.route || !Array.isArray(b.route.pickup) || !Array.isArray(b.route.hospital)) {
+          b.route = { pickup: [...DEFAULT_ROUTE.pickup], hospital: [...DEFAULT_ROUTE.hospital] };
+        }
+        if (!b.liveLocation || typeof b.liveLocation.lat !== 'number') {
+          const t = Math.min(1, Math.max(0, Number(b.stepIndex || 0) / 3));
+          b.liveLocation = {
+            lat: b.route.pickup[0] + (b.route.hospital[0] - b.route.pickup[0]) * t,
+            lng: b.route.pickup[1] + (b.route.hospital[1] - b.route.pickup[1]) * t,
+            updatedAt: new Date().toTimeString().slice(0, 8),
+            source: '예상 위치'
+          };
+        }
+        return b;
+      }
+
+      function haversineKm(a, b) {
+        const R = 6371;
+        const dLat = (b[0] - a[0]) * Math.PI / 180;
+        const dLng = (b[1] - a[1]) * Math.PI / 180;
+        const lat1 = a[0] * Math.PI / 180;
+        const lat2 = b[0] * Math.PI / 180;
+        const x = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+        return 2 * R * Math.asin(Math.sqrt(x));
+      }
+
+      function destroyLiveMaps() {
+        Object.keys(liveMapInstances).forEach(k => {
+          try { liveMapInstances[k].remove(); } catch (e) {}
+          delete liveMapInstances[k];
+        });
+      }
+
+      function mountLiveMap(containerId, bookingId) {
+        const el = document.getElementById(containerId);
+        if (!el || !window.L) return;
+        const b = state.bookings.find(x => x.id === bookingId);
+        if (!b) return;
+        ensureBookingCoords(b);
+
+        if (liveMapInstances[containerId]) {
+          try { liveMapInstances[containerId].remove(); } catch (e) {}
+          delete liveMapInstances[containerId];
+        }
+
+        const cur = [b.liveLocation.lat, b.liveLocation.lng];
+        const map = L.map(el, { zoomControl: true, attributionControl: true }).setView(cur, 14);
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 19,
+          attribution: 'Tiles &copy; Esri'
+        }).addTo(map);
+
+        L.polyline([b.route.pickup, b.route.hospital], { color: '#0f766e', weight: 4, opacity: 0.5, dashArray: '8 6' }).addTo(map);
+        L.polyline([b.route.pickup, cur], { color: '#0f766e', weight: 5, opacity: 0.9 }).addTo(map);
+
+        const mkIcon = (bg, label) => L.divIcon({
+          className: '',
+          html: `<div style="background:${bg};color:#fff;font-weight:800;font-size:11px;padding:4px 8px;border-radius:999px;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,0.28);white-space:nowrap;">${label}</div>`,
+          iconSize: null,
+          iconAnchor: [24, 14]
+        });
+
+        L.marker(b.route.pickup, { icon: mkIcon('#334155', '출발') }).addTo(map);
+        L.marker(b.route.hospital, { icon: mkIcon('#2563eb', '병원') }).addTo(map);
+        L.marker(cur, { icon: mkIcon('#0f766e', '매니저 현재') }).addTo(map);
+
+        const bounds = L.latLngBounds([b.route.pickup, b.route.hospital, cur]);
+        map.fitBounds(bounds.pad(0.25));
+        setTimeout(() => map.invalidateSize(), 120);
+        liveMapInstances[containerId] = map;
+      }
+
+      function sendRealGps(bookingId) {
+        const b = state.bookings.find(x => x.id === bookingId);
+        if (!b) return;
+        if (!navigator.geolocation) {
+          toast('이 브라우저는 GPS 위치 기능을 지원하지 않습니다.', 'warn');
+          return;
+        }
+        toast('기기 GPS 좌표를 불러오는 중...');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            ensureBookingCoords(b);
+            b.liveLocation = {
+              lat: Number(pos.coords.latitude.toFixed(6)),
+              lng: Number(pos.coords.longitude.toFixed(6)),
+              updatedAt: new Date().toTimeString().slice(0, 8),
+              source: '실제 GPS'
+            };
+            render();
+            toast('실제 GPS 위치가 보호자·관리자 지도에 반영되었습니다!', 'success');
+          },
+          () => {
+            toast('위치 권한이 거부되었거나 실내라 수신에 실패했습니다. 이동 시뮬레이션을 사용해 보세요.', 'warn');
+          },
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+      }
+
+      function toggleGpsSim(bookingId) {
+        if (gpsSimTimer && gpsSimBookingId === bookingId) {
+          clearInterval(gpsSimTimer);
+          gpsSimTimer = null;
+          gpsSimBookingId = null;
+          render();
+          toast('자동 이동 시뮬레이션을 멈췄습니다.');
+          return;
+        }
+        if (gpsSimTimer) clearInterval(gpsSimTimer);
+        const b = state.bookings.find(x => x.id === bookingId);
+        if (!b) return;
+        ensureBookingCoords(b);
+        gpsSimBookingId = bookingId;
+        let step = 0;
+        const moveOnce = () => {
+          const curB = state.bookings.find(x => x.id === bookingId);
+          if (!curB || curB.status === '완료' || curB.status === '취소') {
+            clearInterval(gpsSimTimer); gpsSimTimer = null; gpsSimBookingId = null; return;
+          }
+          ensureBookingCoords(curB);
+          const totalDist = Math.max(0.0001, haversineKm(curB.route.pickup, curB.route.hospital));
+          const progress = Math.min(1, ((step % 10) + 1) / 10);
+          curB.liveLocation = {
+            lat: Number((curB.route.pickup[0] + (curB.route.hospital[0] - curB.route.pickup[0]) * progress).toFixed(6)),
+            lng: Number((curB.route.pickup[1] + (curB.route.hospital[1] - curB.route.pickup[1]) * progress).toFixed(6)),
+            updatedAt: new Date().toTimeString().slice(0, 8),
+            source: '이동 시뮬레이션'
+          };
+          step += 1;
+          saveState();
+          render();
+          if (totalDist && progress >= 1) {
+            clearInterval(gpsSimTimer); gpsSimTimer = null; gpsSimBookingId = null;
+            toast('병원 도착 지점에 도달했습니다! 다음 단계로 진행할 수 있습니다.', 'success');
+          }
+        };
+        moveOnce();
+        gpsSimTimer = setInterval(moveOnce, 2800);
+        toast('실시간 이동 시뮬레이션을 시작했습니다! (2.8초마다 좌표 갱신)', 'success');
+      }
+
+      // Local UI filter & admin lock state (never pushed to shared DB)
+      let uiFilters = {
+        guardianStatus: '전체',
+        managerType: '전체',
+        adminQuery: '',
+        adminStatus: '전체'
+      };
+      let adminUnlocked = false;
+      const ADMIN_PIN = '1234';
+
       function statusPill(status) {
         const map = {
           '모집중': 'bg-amber-100 text-amber-800',
@@ -565,6 +843,7 @@
         saveState();
         updateHeaderBadges();
         const root = document.getElementById('appRoot');
+        destroyLiveMaps();
         if (revenueChartInstance) {
           revenueChartInstance.destroy();
           revenueChartInstance = null;
@@ -576,6 +855,14 @@
         if (window.lucide) lucide.createIcons();
         if (state.role === 'admin' && state.adminTab === 'dashboard') {
           initAdminChart();
+        }
+        if (state.role === 'guardian' && state.guardianTab === 'home') {
+          const ab = state.bookings.find(b => b.guardianId === 'u-1' && (b.status === '진행중' || b.status === '배정완료'));
+          if (ab) mountLiveMap('liveMapGuardian', ab.id);
+        }
+        if (state.role === 'manager' && state.managerTab === 'active') {
+          const mb = state.bookings.find(b => b.managerId === state.currentManagerId && (b.status === '진행중' || b.status === '배정완료'));
+          if (mb) mountLiveMap('liveMapManager', mb.id);
         }
       }
 
@@ -667,6 +954,20 @@
                 <div class="font-bold text-sm text-slate-900">${esc(activeBooking.hospital)}</div>
                 <div class="text-xs text-slate-500 mt-0.5">${esc(activeBooking.patientName)} · ${esc(activeBooking.managerName)} 매니저</div>
               </div>
+              ${(() => {
+                ensureBookingCoords(activeBooking);
+                const remKm = haversineKm([activeBooking.liveLocation.lat, activeBooking.liveLocation.lng], activeBooking.route.hospital);
+                const etaMin = Math.max(1, Math.round(remKm * 4));
+                return `
+                  <div class="rounded-xl overflow-hidden border border-slate-200 relative">
+                    <div id="liveMapGuardian" style="height:210px;width:100%;"></div>
+                    <div class="bg-white/95 border-t border-slate-200 px-3 py-1.5 flex items-center justify-between text-[11px]">
+                      <span class="font-bold text-teal-800">남은 거리 약 ${remKm.toFixed(1)}km · 예상 ${etaMin}분</span>
+                      <span class="text-slate-400">${esc(activeBooking.liveLocation.source)} · ${esc(activeBooking.liveLocation.updatedAt)}</span>
+                    </div>
+                  </div>
+                `;
+              })()}
               <div class="grid grid-cols-4 gap-1 pt-1">
                 ${steps.map((s, idx) => `
                   <div class="text-center">
@@ -722,14 +1023,20 @@
       }
 
       function renderGuardianBookings() {
-        const myBookings = state.bookings.filter(b => b.guardianId === 'u-1');
+        const statuses = ['전체', '모집중', '배정완료', '진행중', '완료', '취소'];
+        const myBookings = state.bookings.filter(b => b.guardianId === 'u-1' && (uiFilters.guardianStatus === '전체' || b.status === uiFilters.guardianStatus));
         return `
           <div class="flex items-center justify-between">
             <h3 class="text-sm font-bold text-slate-900">내 예약 · 이용 내역</h3>
             <button data-action="open-booking-modal" data-type="동행" class="text-xs font-semibold text-teal-700">+ 새 예약</button>
           </div>
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            ${statuses.map(st => `
+              <button data-filter-gstatus="${st}" class="px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap border transition ${uiFilters.guardianStatus === st ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">${st}</button>
+            `).join('')}
+          </div>
           ${myBookings.length === 0 ? `
-            <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">아직 예약 내역이 없습니다.</div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">해당 조건의 예약 내역이 없습니다.</div>
           ` : myBookings.map(b => `
             <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
               <div class="flex items-center justify-between">
@@ -748,6 +1055,9 @@
                 <div class="flex gap-1.5">
                   ${(b.status === '모집중' || b.status === '배정완료') ? `
                     <button data-action="cancel-booking" data-id="${b.id}" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-semibold">취소·환불</button>
+                  ` : ''}
+                  ${b.status === '진행중' ? `
+                    <button data-action="request-mediation" data-id="${b.id}" class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">중재 요청</button>
                   ` : ''}
                   ${b.status === '완료' && !b.reviewed ? `
                     <button data-action="open-review" data-id="${b.id}" class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-semibold">리뷰 작성</button>
@@ -797,8 +1107,8 @@
           <div class="bg-white rounded-2xl border border-slate-200 p-4 flex items-center gap-3">
             <div class="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center font-bold">${esc(g.name[0])}</div>
             <div class="flex-1">
-              <div class="font-bold text-sm">${esc(g.name)} <span class="text-[11px] text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded ml-1">${esc(g.roleType)} · 본인인증</span></div>
-              <div class="text-xs text-slate-500 mt-0.5">${esc(g.phone)} · 초대코드 <span class="font-mono font-bold text-slate-700">${esc(g.inviteCode)}</span></div>
+              <div class="font-bold text-sm">${esc(g.name)} <span class="text-[11px] text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded ml-1">${esc(g.roleType)} · ${esc(g.authMethod || "휴대폰 인증")}</span></div>
+              <div class="text-xs text-slate-500 mt-0.5">${esc(maskPhone(g.phone))} · 초대코드 <span class="font-mono font-bold text-slate-700">${esc(g.inviteCode)}</span></div>
             </div>
           </div>
 
@@ -830,6 +1140,22 @@
                     <span class="text-teal-700 font-bold">-${won(c.amount)}</span>
                   </div>
                 `).join('')}
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-bold text-slate-700">개인정보 · 보안 센터</h4>
+              <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">보호 적용됨</span>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-relaxed">매칭 전에는 성명·상세 주소가 마스킹되며, 동행 완료 즉시 실시간 GPS 좌표가 자동 파기됩니다.</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button data-action="open-auth-modal" class="py-2 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold">간편가입 · 재인증</button>
+              <button data-action="open-qna-modal" class="py-2 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-semibold">Q&A · 질문하기</button>
+              <button data-action="open-privacy-policy" class="py-2 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-semibold hover:bg-slate-200">처리방침 보기</button>
+              <button data-action="export-my-data" class="py-2 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-semibold hover:bg-slate-200">내 정보 내려받기</button>
+              <button data-action="purge-medical-memos" class="py-2 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">진료 메모 파기</button>
+              <button data-action="delete-local-data" class="py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold">기기 정보 삭제</button>
             </div>
           </div>
 
@@ -866,9 +1192,11 @@
           <div class="phone-wrap">
             <div class="phone-frame">
               <div class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shrink-0">
-                <div>
-                  <div class="text-[11px] text-blue-700 font-semibold">${esc(mgr.grade)} 매니저 · 수수료 ${state.settings.commissionRates[mgr.grade]}%</div>
-                  <div class="text-sm font-bold text-slate-900">${esc(mgr.name)} 매니저</div>
+                <div class="min-w-0">
+                  <div class="text-[11px] ${mgr.approved ? 'text-blue-700' : 'text-amber-700'} font-semibold">${esc(mgr.grade)} · ${mgr.approved ? '수수료 ' + state.settings.commissionRates[mgr.grade] + '%' : '승인 대기'}</div>
+                  <select id="mgrAccountSelect" class="text-sm font-bold text-slate-900 bg-transparent focus:outline-none pr-1 cursor-pointer">
+                    ${state.managers.map(m => `<option value="${m.id}" ${m.id === mgr.id ? 'selected' : ''}>${esc(m.name)} 매니저${m.approved ? '' : ' (미승인)'}</option>`).join('')}
+                  </select>
                 </div>
                 <button data-action="toggle-mgr-active" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 border ${mgr.active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}">
                   <span class="w-2 h-2 rounded-full ${mgr.active ? 'bg-emerald-500' : 'bg-slate-400'}"></span>
@@ -895,17 +1223,29 @@
       }
 
       function renderManagerJobs(mgr) {
-        const jobs = state.bookings.filter(b => b.status === '모집중');
+        const jobs = state.bookings.filter(b => b.status === '모집중' && (uiFilters.managerType === '전체' || b.type === uiFilters.managerType));
         return `
+          ${!mgr.approved ? `
+            <div class="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 text-xs text-amber-900">
+              <div class="font-bold">⚠️ 관리자 승인 대기 중인 계정입니다</div>
+              <div class="mt-0.5 text-amber-800">자격 검증이 끝나기 전에는 구인을 수락할 수 없습니다. 관리자 웹에서 승인해 보세요.</div>
+            </div>
+          ` : ''}
           <div class="rounded-2xl bg-slate-900 text-white p-4">
             <div class="text-xs text-slate-300">현재 활동 지역 · ${esc(mgr.area)}</div>
             <div class="text-lg font-extrabold mt-0.5">수락 가능한 구인 ${jobs.length}건</div>
-            <div class="text-[11px] text-teal-300 mt-1">수락 즉시 보호자 앱과 관리자 관제에 실시간 반영됩니다</div>
+            <div class="text-[11px] text-teal-300 mt-1">시간 중복 · 미승인 차단 및 동시 수락 방지 적용됨</div>
+          </div>
+          <div class="flex gap-1.5">
+            ${['전체', '동행', '간병'].map(tp => `
+              <button data-filter-mtype="${tp}" class="px-3 py-1 rounded-full text-[11px] font-semibold border transition ${uiFilters.managerType === tp ? 'bg-blue-700 text-white border-blue-700' : 'bg-white text-slate-600 border-slate-200'}">${tp}</button>
+            `).join('')}
           </div>
           ${jobs.length === 0 ? `
             <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">대기 중인 구인 건이 없습니다. 보호자 앱에서 새 예약을 등록해 보세요!</div>
           ` : jobs.map(b => {
             const payout = calcManagerNet(b.basePrice, mgr.grade);
+            const conflict = hasScheduleConflict(mgr.id, b);
             return `
               <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
                 <div class="flex items-center justify-between">
@@ -914,16 +1254,16 @@
                 </div>
                 <div>
                   <div class="font-bold text-sm text-slate-900">${esc(b.hospital)}</div>
-                  <div class="text-xs text-slate-500 mt-0.5">출발: ${esc(b.pickup)}</div>
-                  <div class="text-xs text-slate-600 mt-1 bg-slate-50 rounded-lg p-2">${esc(b.patientName)} — ${esc(b.patientNote)}</div>
+                  <div class="text-xs text-slate-500 mt-0.5">출발: ${esc(maskAddress(b.pickup, false))}</div>
+                  <div class="text-xs text-slate-600 mt-1 bg-slate-50 rounded-lg p-2">${esc(maskName(b.patientName))} — ${esc(b.patientNote)}</div>
                 </div>
                 <div class="flex items-center justify-between pt-2 border-t border-slate-100">
                   <div>
                     <div class="text-[10px] text-slate-400">예상 실수령액 (수수료 ${payout.rate}% · 인센티브 +${won(payout.bonus)})</div>
                     <div class="text-sm font-extrabold text-blue-700">${won(payout.net)}</div>
                   </div>
-                  <button data-action="accept-job" data-id="${b.id}" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700">
-                    수락하기
+                  <button data-action="accept-job" data-id="${b.id}" ${!mgr.approved || conflict ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl text-xs font-bold transition ${!mgr.approved || conflict ? 'bg-slate-200 text-slate-500 cursor-not-allowed' : 'bg-blue-600 text-white hover:bg-blue-700'}">
+                    ${!mgr.approved ? '승인 대기' : conflict ? '일정 중복' : '수락하기'}
                   </button>
                 </div>
               </div>
@@ -939,12 +1279,21 @@
           <h3 class="text-sm font-bold text-slate-900">내 진행 중인 일정 (${mine.length})</h3>
           ${mine.length === 0 ? `
             <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">진행 중인 일정이 없습니다.</div>
-          ` : mine.map(b => `
+          ` : mine.map((b, mIdx) => `
             <div class="bg-white rounded-2xl border border-blue-200 p-4 space-y-3">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-blue-700">${esc(b.id)} · ${esc(b.date)} ${esc(b.time)}</span>
                 ${statusPill(b.status)}
               </div>
+              ${mIdx === 0 ? `
+                <div class="rounded-xl overflow-hidden border border-slate-200">
+                  <div id="liveMapManager" style="height:185px;width:100%;"></div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <button data-action="send-real-gps" data-id="${b.id}" class="py-1.5 rounded-lg bg-teal-600 text-white text-[11px] font-bold hover:bg-teal-700">📍 실제 GPS 전송</button>
+                  <button data-action="toggle-gps-sim" data-id="${b.id}" class="py-1.5 rounded-lg ${gpsSimBookingId === b.id ? 'bg-rose-600 text-white' : 'bg-indigo-600 text-white'} text-[11px] font-bold">${gpsSimBookingId === b.id ? '⏹ 시뮬레이션 정지' : '▶ 이동 시뮬레이션'}</button>
+                </div>
+              ` : ''}
               <div>
                 <div class="font-bold text-sm">${esc(b.hospital)}</div>
                 <div class="text-xs text-slate-500">${esc(b.patientName)} · 보호자: ${esc(b.guardianName)}</div>
@@ -980,7 +1329,7 @@
           <div class="rounded-2xl bg-gradient-to-br from-blue-700 to-indigo-600 text-white p-4">
             <div class="text-xs text-blue-100">출금 가능 수익금</div>
             <div class="text-2xl font-extrabold mt-1">${won(mgr.walletBalance)}</div>
-            <div class="text-[11px] text-blue-100 mt-1">${esc(mgr.bank)}</div>
+            <div class="text-[11px] text-blue-100 mt-1">${esc(maskBank(mgr.bank))}</div>
             <button data-action="request-payout" class="mt-3 w-full py-2 rounded-xl bg-white text-blue-800 text-xs font-bold hover:bg-blue-50">전액 출금 신청</button>
           </div>
           <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
@@ -1037,6 +1386,9 @@
               </div>
             `).join('')}
           </div>
+          <button data-action="open-qna-modal" class="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5">
+            <i data-lucide="help-circle" class="w-4 h-4"></i> 매니저 이용 안내 · Q&A 보기
+          </button>
         `;
       }
 
@@ -1044,18 +1396,39 @@
          3. ADMIN WEB DASHBOARD
       ========================= */
       function renderAdminWeb() {
+        if (!adminUnlocked) {
+          return `
+            <div class="max-w-md mx-auto px-4 py-16">
+              <div class="bg-white rounded-3xl border border-slate-200 shadow-lg p-6 space-y-4 text-center">
+                <div class="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto">
+                  <i data-lucide="lock" class="w-6 h-6"></i>
+                </div>
+                <div>
+                  <h2 class="text-base font-extrabold text-slate-900">관리자 웹 보호 잠금</h2>
+                  <p class="text-xs text-slate-500 mt-1">일반 이용자가 실수로 승인·수동취소를 누르지 않도록 PIN 잠금을 적용했습니다. (데모 기본 PIN: <b>1234</b>)</p>
+                </div>
+                <form id="adminPinForm" class="space-y-2.5 text-left">
+                  <input type="password" inputmode="numeric" maxlength="6" name="pin" placeholder="PIN 4자리 입력 (1234)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center tracking-widest font-bold text-sm" />
+                  <button type="submit" class="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800">관리자 모드 열기</button>
+                </form>
+              </div>
+            </div>
+          `;
+        }
         const navs = [
           { id: 'dashboard', label: '대시보드', icon: 'bar-chart-3' },
           { id: 'bookings', label: '동행·관제', icon: 'radar' },
           { id: 'managers', label: '매니저·승인', icon: 'user-check' },
-          { id: 'settlement', label: '정산·수수료', icon: 'badge-dollar-sign' }
+          { id: 'settlement', label: '정산·수수료', icon: 'badge-dollar-sign' },
+          { id: 'security', label: '보안·감사로그', icon: 'shield-check' }
         ];
 
         let content = '';
         if (state.adminTab === 'dashboard') content = renderAdminDashboard();
         else if (state.adminTab === 'bookings') content = renderAdminBookings();
         else if (state.adminTab === 'managers') content = renderAdminManagers();
-        else content = renderAdminSettlement();
+        else if (state.adminTab === 'settlement') content = renderAdminSettlement();
+        else content = renderAdminSecurity();
 
         return `
           <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
@@ -1159,9 +1532,26 @@
       }
 
       function renderAdminBookings() {
+        const q = (uiFilters.adminQuery || '').trim().toLowerCase();
+        const filtered = state.bookings.filter(b => {
+          const matchStatus = uiFilters.adminStatus === '전체' || b.status === uiFilters.adminStatus;
+          const matchQ = !q || [b.id, b.hospital, b.patientName, b.guardianName, b.managerName].some(v => String(v || '').toLowerCase().includes(q));
+          return matchStatus && matchQ;
+        });
         return `
           <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 overflow-x-auto">
-            <h3 class="text-sm font-bold text-slate-900">전체 동행 · 결제 수동 관리</h3>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-slate-900">전체 동행 · 결제 수동 관리 (${filtered.length}/${state.bookings.length})</h3>
+              <button data-action="export-csv" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5 w-fit hover:bg-slate-800">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i> CSV 내보내기
+              </button>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="adminSearchInput" value="${esc(uiFilters.adminQuery)}" placeholder="예약번호, 병원, 환자, 보호자, 매니저 검색..." class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+              <select id="adminStatusFilter" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                ${['전체','모집중','배정완료','진행중','완료','취소'].map(st => `<option value="${st}" ${uiFilters.adminStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
+              </select>
+            </div>
             <table class="w-full text-xs text-left min-w-[660px]">
               <thead>
                 <tr class="text-slate-400 border-b border-slate-200">
@@ -1175,7 +1565,7 @@
                 </tr>
               </thead>
               <tbody>
-                ${state.bookings.map(b => `
+                ${filtered.map(b => `
                   <tr class="border-b last:border-b-0 border-slate-100">
                     <td class="py-2.5 font-mono font-bold">${esc(b.id)}</td>
                     <td class="py-2.5">${esc(b.date)} ${esc(b.time)}</td>
@@ -1183,7 +1573,8 @@
                     <td class="py-2.5">${esc(b.guardianName)} / ${esc(b.managerName || '미배정')}</td>
                     <td class="py-2.5 font-semibold">${won(b.totalPrice)}${b.refundAmount ? `<div class="text-rose-600">환불 ${won(b.refundAmount)}</div>` : ''}</td>
                     <td class="py-2.5">${statusPill(b.status)}${b.alert && !b.alert.resolved ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">경보</span>` : ''}</td>
-                    <td class="py-2.5 text-right space-x-1">
+                    <td class="py-2.5 text-right space-x-1 whitespace-nowrap">
+                      ${(b.status === '진행중' || b.status === '배정완료') ? `<button data-action="open-live-map-modal" data-id="${b.id}" class="px-2 py-1 rounded bg-teal-50 text-teal-800 border border-teal-200 font-semibold">위치</button>` : ''}
                       ${b.alert && !b.alert.resolved ? `<button data-action="resolve-alert" data-id="${b.id}" class="px-2 py-1 rounded bg-rose-600 text-white font-semibold">경보해제</button>` : ''}
                       ${b.status !== '취소' && b.status !== '완료' ? `<button data-action="admin-force-cancel" data-id="${b.id}" class="px-2 py-1 rounded bg-slate-100 text-slate-700 font-semibold hover:bg-rose-50 hover:text-rose-700">수동취소</button>` : ''}
                     </td>
@@ -1245,6 +1636,60 @@
               `).join('')}
             </div>
             <button data-action="save-rates" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">수수료 · 인센티브 저장</button>
+          </div>
+        `;
+      }
+
+      function renderAdminSecurity() {
+        const logs = Array.isArray(state.auditLogs) ? state.auditLogs : [];
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+            <h3 class="text-sm font-bold text-slate-900">개인정보·보안 점검 상태</h3>
+            <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+                <div class="font-bold text-emerald-900">매칭 전 마스킹</div>
+                <div class="text-emerald-700 mt-0.5">성명·상세 주소 비노출</div>
+              </div>
+              <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+                <div class="font-bold text-emerald-900">필수 분리 동의</div>
+                <div class="text-emerald-700 mt-0.5">개인·민감·위치 별도 체크</div>
+              </div>
+              <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+                <div class="font-bold text-emerald-900">GPS 즉시 파기</div>
+                <div class="text-emerald-700 mt-0.5">동행 완료 시 좌표 삭제</div>
+              </div>
+              <div class="rounded-xl bg-amber-50 border border-amber-200 p-3">
+                <div class="font-bold text-amber-900">실서비스 전환 필수</div>
+                <div class="text-amber-700 mt-0.5">Auth · RLS 적용 필요</div>
+              </div>
+            </div>
+            <div class="text-[11px] text-slate-600 bg-slate-50 rounded-xl p-3 leading-relaxed">
+              실서비스 운영 시에는 동봉된 <code>schema_production.sql</code>을 Supabase에 적용하고, 카카오/이메일 로그인(Supabase Auth)으로 본인 데이터만 조회·수정할 수 있도록 Row Level Security(RLS)를 전환해야 합니다.
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 overflow-x-auto">
+            <h3 class="text-sm font-bold text-slate-900">개인정보 접근 · 처리 감사 로그 (${logs.length})</h3>
+            <table class="w-full text-xs text-left min-w-[520px]">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-200">
+                  <th class="pb-2">시각</th>
+                  <th class="pb-2">수행 주체</th>
+                  <th class="pb-2">작업</th>
+                  <th class="pb-2">대상</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${logs.slice(0, 25).map(l => `
+                  <tr class="border-b last:border-b-0 border-slate-100">
+                    <td class="py-2 font-mono text-slate-500">${esc(l.at)}</td>
+                    <td class="py-2 font-semibold">${esc(l.actor)}</td>
+                    <td class="py-2">${esc(l.action)}</td>
+                    <td class="py-2 text-slate-600">${esc(l.target)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
           </div>
         `;
       }
@@ -1333,6 +1778,24 @@
               </select>
             </label>
             <div id="quoteBox" class="bg-teal-50 border border-teal-200 rounded-xl p-3 space-y-1 text-teal-900"></div>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-[11px] text-slate-700">
+              <div class="font-bold text-slate-900 flex items-center justify-between">
+                <span>개인정보 · 민감정보 · 위치정보 분리 동의</span>
+                <button type="button" data-action="open-privacy-policy" class="text-teal-700 underline">내용 보기</button>
+              </div>
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" name="consentPrivacy" class="mt-0.5 rounded text-teal-600" />
+                <span><b>[필수]</b> 개인정보 수집·이용 동의 (예약·매칭·결제 목적, 종료 후 법정 보존기간 경과 시 파기)</span>
+              </label>
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" name="consentSensitive" class="mt-0.5 rounded text-teal-600" />
+                <span><b>[필수]</b> 건강·거동 특이사항(민감정보) 처리 별도 동의 (개인정보 보호법 제23조)</span>
+              </label>
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" name="consentLocation" class="mt-0.5 rounded text-teal-600" />
+                <span><b>[필수]</b> 실시간 위치정보(GPS) 수집·공유 동의 (<b>동행 완료 즉시 좌표 파기</b>)</span>
+              </label>
+            </div>
             <button type="submit" class="w-full py-3 rounded-xl bg-teal-600 text-white text-sm font-bold hover:bg-teal-700">결제 및 매칭 요청하기</button>
           </form>
         `);
@@ -1354,6 +1817,28 @@
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           const fd = new FormData(form);
+          const hospital = String(fd.get('hospital') || '').trim();
+          const bDate = fd.get('date');
+          const bTime = fd.get('time');
+          const scheduledTs = new Date(`${bDate}T${bTime}:00`).getTime();
+          if (hospital.length < 2) {
+            toast('도착 병원·진료과를 정확히 입력해 주세요.', 'warn');
+            return;
+          }
+          if (Number.isNaN(scheduledTs) || scheduledTs < Date.now() + 30 * 60000) {
+            toast('현재 시각으로부터 최소 30분 이후의 일시로 예약해 주세요.', 'warn');
+            return;
+          }
+          if (fd.get('consentPrivacy') !== 'on' || fd.get('consentSensitive') !== 'on' || fd.get('consentLocation') !== 'on') {
+            toast('개인정보·민감정보·위치정보 필수 항목에 모두 별도 동의해 주세요.', 'warn');
+            return;
+          }
+          const submitBtn = form.querySelector('button[type="submit"]');
+          if (submitBtn) {
+            if (submitBtn.disabled) return;
+            submitBtn.disabled = true;
+            submitBtn.textContent = '예약 처리 중...';
+          }
           const patient = state.currentGuardian.patients.find(p => p.id === fd.get('patientId')) || state.currentGuardian.patients[0];
           const couponId = fd.get('couponId');
           const q = calcQuote({ hours: fd.get('hours'), wheelchair: fd.get('wheelchair') === 'on', couponId });
@@ -1387,9 +1872,11 @@
             refundAmount: 0,
             reviewed: false,
             alert: null,
+            consentedAt: new Date().toISOString(),
             medicalMemo: '',
             messages: []
           });
+          addAuditLog('보호자', '예약 등록 및 분리 동의 완료', newId);
           closeModal();
           state.guardianTab = 'bookings';
           render();
@@ -1463,6 +1950,10 @@
           b.totalPrice = Math.max(0, b.basePrice - b.discount + extra);
           b.stepIndex = 3;
           b.status = '완료';
+          // Auto-purge live GPS location & route upon completion per location data minimization principle
+          b.liveLocation = null;
+          b.route = null;
+          addAuditLog('매니저', '동행 완료 및 GPS 좌표 자동 파기', b.id);
           const mgr = state.managers.find(m => m.id === b.managerId);
           if (mgr) {
             const payout = calcManagerNet(b.basePrice + extra, mgr.grade);
@@ -1491,6 +1982,12 @@
         const atab = e.target.closest('[data-atab]');
         if (atab) { state.adminTab = atab.dataset.atab; render(); return; }
 
+        const gfilter = e.target.closest('[data-filter-gstatus]');
+        if (gfilter) { uiFilters.guardianStatus = gfilter.dataset.filterGstatus; render(); return; }
+
+        const mfilter = e.target.closest('[data-filter-mtype]');
+        if (mfilter) { uiFilters.managerType = mfilter.dataset.filterMtype; render(); return; }
+
         const act = e.target.closest('[data-action]');
         if (!act) return;
         const action = act.dataset.action;
@@ -1499,6 +1996,115 @@
         if (action === 'close-modal') return closeModal();
         if (action === 'open-booking-modal') return openBookingModal(act.dataset.type || '동행');
         if (action === 'open-chat') return openChatModal(id);
+
+        if (action === 'export-csv') return exportBookingsCsv();
+
+        if (action === 'open-auth-modal') return openAuthModal();
+        if (action === 'open-qna-modal') return openQnaModal();
+        if (action === 'social-auth') {
+          const provider = act.dataset.provider || '카카오';
+          state.currentGuardian.authMethod = `${provider} 간편인증`;
+          state.currentGuardian.verified = true;
+          const lbl = document.getElementById('authHeaderLabel');
+          if (lbl) lbl.textContent = provider;
+          addAuditLog('이용자', `${provider} 간편가입/인증 (데모)`, maskName(state.currentGuardian.name));
+          closeModal();
+          render();
+          toast(`${provider} 간편인증으로 연결되었습니다! (데모 시뮬레이션)`, 'success');
+          return;
+        }
+        if (action === 'open-privacy-policy') {
+          openModal(`
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="font-bold text-base">개인정보·위치정보 처리방침 (요약)</h3>
+              <button data-action="close-modal" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 space-y-3 text-xs text-slate-700 leading-relaxed overflow-y-auto max-h-[70vh]">
+              <div><b class="text-slate-900">1. 수집 항목 및 목적</b><br/>보호자 성명·연락처, 환자 성명·연령·거동 특이사항(민감정보), 출발지/병원 주소, 결제·정산 기록을 병원동행·간병 매칭 및 정산 목적에만 최소한으로 수집합니다.</div>
+              <div><b class="text-slate-900">2. 매칭 전 개인정보 보호</b><br/>매니저 배정 전에는 환자 성명과 상세 주소(동·호수)를 마스킹하여 불필요한 개인정보 노출을 방지합니다.</div>
+              <div><b class="text-slate-900">3. 민감정보 별도 동의 (개인정보 보호법 제23조)</b><br/>건강·거동 정보 등 민감정보는 일반 개인정보와 분리해 별도 동의를 받은 경우에만 처리합니다.</div>
+              <div><b class="text-slate-900">4. 실시간 위치정보 자동 파기</b><br/>매니저 위치 좌표는 동행 중 보호자 안내 목적으로만 사용되며, 동행 완료 처리 즉시 자동 파기됩니다.</div>
+              <div><b class="text-slate-900">5. 이용자 권리</b><br/>마이 탭에서 언제든 내 정보 내려받기, 완료된 진료 메모 파기, 기기 내 임시 저장 데이터 삭제를 직접 수행할 수 있습니다.</div>
+              <div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] text-amber-900">실서비스 정식 오픈 전에는 반드시 전문 법률 검토를 거친 정식 처리방침 및 개인정보 보호책임자(CPO) 연락처를 게시하세요.</div>
+            </div>
+          `);
+          return;
+        }
+
+        if (action === 'export-my-data') {
+          const myData = {
+            exportedAt: new Date().toISOString(),
+            guardian: { ...state.currentGuardian, phone: maskPhone(state.currentGuardian.phone) },
+            bookings: state.bookings.filter(b => b.guardianId === 'u-1')
+          };
+          const blob = new Blob([JSON.stringify(myData, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = 'protector_my_data.json';
+          document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+          addAuditLog('보호자', '내 정보 열람/내려받기', 'u-1');
+          saveState();
+          toast('내 개인정보 JSON 파일을 내려받았습니다.', 'success');
+          return;
+        }
+
+        if (action === 'purge-medical-memos') {
+          let count = 0;
+          state.bookings.forEach(b => {
+            if (b.guardianId === 'u-1' && b.status === '완료' && b.medicalMemo) {
+              b.medicalMemo = '';
+              count += 1;
+            }
+          });
+          addAuditLog('보호자', '완료된 진료 메모 파기', `${count}건`);
+          render();
+          toast(count > 0 ? `완료된 진료 메모 ${count}건을 즉시 파기했습니다.` : '파기할 완료 진료 메모가 없습니다.', 'success');
+          return;
+        }
+
+        if (action === 'delete-local-data') {
+          try {
+            localStorage.removeItem(STORAGE_KEY);
+            localStorage.removeItem(DB_CFG_KEY);
+          } catch (e) {}
+          sbConnected = false;
+          sbClient = null;
+          state = createInitialState();
+          render();
+          toast('이 기기에 저장된 개인정보·DB 키를 모두 삭제했습니다.', 'warn');
+          return;
+        }
+        if (action === 'send-real-gps') return sendRealGps(id);
+        if (action === 'toggle-gps-sim') return toggleGpsSim(id);
+        if (action === 'open-live-map-modal') {
+          const b = state.bookings.find(x => x.id === id);
+          if (!b) return;
+          ensureBookingCoords(b);
+          openModal(`
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 class="font-bold text-sm">${esc(b.id)} 실시간 위치 관제</h3>
+                <div class="text-[11px] text-slate-500">${esc(b.managerName || '매니저')} · ${esc(b.liveLocation.source)} (${esc(b.liveLocation.updatedAt)})</div>
+              </div>
+              <button data-action="close-modal" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-4 space-y-2">
+              <div id="liveMapModal" style="height:300px;width:100%;" class="rounded-xl overflow-hidden border border-slate-200"></div>
+              <div class="text-[11px] text-slate-500 text-center">현재 좌표: ${b.liveLocation.lat}, ${b.liveLocation.lng}</div>
+            </div>
+          `);
+          setTimeout(() => mountLiveMap('liveMapModal', b.id), 50);
+          return;
+        }
+
+        if (action === 'request-mediation') {
+          const b = state.bookings.find(x => x.id === id);
+          if (!b) return;
+          b.alert = { type: '중재요청', message: '진행 중 취소/변경 상담 요청 — 관리자 확인 필요', resolved: false };
+          render();
+          toast('관리자에게 진행 중 중재 요청이 접수되었습니다.', 'warn');
+          return;
+        }
 
         if (action === 'open-sos') {
           const target = state.bookings.find(b => b.guardianId === 'u-1' && b.status === '진행중') || state.bookings[0];
@@ -1616,7 +2222,7 @@
             ev.preventDefault();
             const fd = new FormData(ev.target);
             const b = state.bookings.find(x => x.id === id);
-            if (b) { b.reviewed = true; b.rating = Number(fd.get('rating')); b.reviewText = fd.get('text'); }
+            if (b) { b.reviewed = true; b.rating = Number(fd.get('rating')); b.reviewText = fd.get('text'); if (b.managerId) recalcManagerRating(b.managerId); }
             closeModal();
             render();
             toast('리뷰가 등록되었습니다. 감사합니다!', 'success');
@@ -1710,15 +2316,27 @@
         if (action === 'accept-job') {
           const b = state.bookings.find(x => x.id === id);
           const mgr = getCurrentManager();
-          if (b && mgr) {
-            b.status = '배정완료';
-            b.managerId = mgr.id;
-            b.managerName = mgr.name;
-            b.stepIndex = 0;
-            state.managerTab = 'active';
-            render();
-            toast(`${b.id} 건을 수락했습니다! 진행 탭으로 이동합니다.`, 'success');
+          if (!mgr || !mgr.approved) {
+            toast('관리자 승인 완료 후에만 구인을 수락할 수 있습니다.', 'warn');
+            return;
           }
+          if (!b || b.status !== '모집중') {
+            render();
+            toast('이미 다른 매니저가 수락했거나 취소된 예약입니다.', 'danger');
+            return;
+          }
+          const conflict = hasScheduleConflict(mgr.id, b);
+          if (conflict) {
+            toast(`기존 일정(${conflict.id} · ${conflict.date} ${conflict.time})과 시간이 겹칩니다.`, 'warn');
+            return;
+          }
+          b.status = '배정완료';
+          b.managerId = mgr.id;
+          b.managerName = mgr.name;
+          b.stepIndex = 0;
+          state.managerTab = 'active';
+          render();
+          toast(`${b.id} 건을 수락했습니다! 진행 탭으로 이동합니다.`, 'success');
           return;
         }
 
@@ -1790,13 +2408,13 @@
 
         if (action === 'admin-force-cancel') {
           const b = state.bookings.find(x => x.id === id);
-          if (b) { b.status = '취소'; b.refundAmount = b.totalPrice; render(); toast(`${b.id} 수동 취소 및 전액 환불 처리 완료`, 'warn'); }
+          if (b) { b.status = '취소'; b.refundAmount = b.totalPrice; b.liveLocation = null; b.route = null; addAuditLog('관리자', '수동 취소·GPS 파기', b.id); render(); toast(`${b.id} 수동 취소 및 전액 환불 처리 완료`, 'warn'); }
           return;
         }
 
         if (action === 'approve-manager') {
           const m = state.managers.find(x => x.id === id);
-          if (m) { m.approved = true; m.active = true; render(); toast(`${m.name} 매니저 승인이 완료되었습니다.`, 'success'); }
+          if (m) { m.approved = true; m.active = true; addAuditLog('관리자', '매니저 승인', m.name); render(); toast(`${m.name} 매니저 승인이 완료되었습니다.`, 'success'); }
           return;
         }
 
@@ -1820,7 +2438,42 @@
         }
       });
 
+      document.addEventListener('input', (e) => {
+        if (e.target.id === 'adminSearchInput') {
+          uiFilters.adminQuery = e.target.value;
+          const pos = e.target.selectionStart;
+          render();
+          const el = document.getElementById('adminSearchInput');
+          if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+        }
+      });
+
+      document.addEventListener('submit', (e) => {
+        if (e.target.id === 'adminPinForm') {
+          e.preventDefault();
+          const pin = (new FormData(e.target).get('pin') || '').trim();
+          if (pin === ADMIN_PIN) {
+            adminUnlocked = true;
+            render();
+            toast('관리자 웹이 잠금 해제되었습니다.', 'success');
+          } else {
+            toast('PIN 번호가 일치하지 않습니다. (데모 기본값: 1234)', 'danger');
+          }
+        }
+      });
+
       document.addEventListener('change', (e) => {
+        if (e.target.id === 'mgrAccountSelect') {
+          state.currentManagerId = e.target.value;
+          render();
+          toast(`${getCurrentManager().name} 매니저 계정으로 전환되었습니다.`);
+          return;
+        }
+        if (e.target.id === 'adminStatusFilter') {
+          uiFilters.adminStatus = e.target.value;
+          render();
+          return;
+        }
         const sel = e.target.closest('[data-action="change-grade"]');
         if (sel) {
           const m = state.managers.find(x => x.id === sel.dataset.id);
@@ -1871,16 +2524,43 @@
         }
       }
 
+      let pendingPush = false;
+      function showSyncBanner(msg) {
+        const banner = document.getElementById('syncBanner');
+        const txt = document.getElementById('syncBannerText');
+        if (!banner || !txt) return;
+        if (msg) {
+          txt.textContent = msg;
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
+      }
+
       async function pushStateToSupabase() {
         if (!sbClient || !sbConnected || isRemoteApplying) return;
         try {
-          await sbClient
+          state._syncVersion = Number(state._syncVersion || 0) + 1;
+          const { error } = await sbClient
             .from('protector_app_state')
             .upsert({ id: 'shared_workspace', payload: state, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+          if (error) throw error;
+          pendingPush = false;
+          showSyncBanner('');
         } catch (e) {
+          pendingPush = true;
+          showSyncBanner('네트워크가 불안정해 변경 사항이 기기에 임시 저장되었습니다. 연결 복구 후 재시도해 주세요.');
           console.warn('Supabase sync push error:', e);
         }
       }
+
+      document.getElementById('btnRetrySync').addEventListener('click', () => {
+        if (pendingPush || sbConnected) pushStateToSupabase().then(() => { if (!pendingPush) toast('서버 동기화가 완료되었습니다!', 'success'); });
+      });
+
+      window.addEventListener('online', () => {
+        if (pendingPush && sbConnected) pushStateToSupabase();
+      });
 
       function scheduleRemotePush() {
         if (!sbConnected || isRemoteApplying) return;
@@ -1963,6 +2643,197 @@
         }
       }
 
+      let pendingSmsCode = null;
+      let pendingSmsPhone = '';
+
+      function openAuthModal() {
+        const g = state.currentGuardian;
+        openModal(`
+          <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 class="font-bold text-base">간편가입 · 본인인증</h3>
+              <div class="text-[11px] text-slate-500 mt-0.5">현재 로그인: ${esc(g.name)} (${esc(g.authMethod || '휴대폰 인증')})</div>
+            </div>
+            <button data-action="close-modal" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div class="p-5 space-y-3 overflow-y-auto text-xs">
+            <div class="space-y-2">
+              <button data-action="social-auth" data-provider="카카오" class="w-full py-3 rounded-xl font-bold text-[#191919] bg-[#FEE500] hover:brightness-95 transition flex items-center justify-center gap-2">
+                <span>💬</span> 카카오로 3초 만에 시작하기
+              </button>
+              <button data-action="social-auth" data-provider="네이버" class="w-full py-3 rounded-xl font-bold text-white bg-[#03C75A] hover:brightness-95 transition flex items-center justify-center gap-2">
+                <span class="font-extrabold">N</span> 네이버로 시작하기
+              </button>
+              <button data-action="social-auth" data-provider="토스" class="w-full py-3 rounded-xl font-bold text-white bg-[#0064FF] hover:brightness-95 transition flex items-center justify-center gap-2">
+                <span>🔵</span> 토스로 간편 본인인증
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2 py-1">
+              <div class="flex-1 h-px bg-slate-200"></div>
+              <span class="text-[11px] text-slate-400">또는 휴대폰 번호 인증</span>
+              <div class="flex-1 h-px bg-slate-200"></div>
+            </div>
+
+            <form id="smsAuthForm" class="space-y-2">
+              <div class="flex gap-2">
+                <input name="phone" required value="${esc(pendingSmsPhone || '')}" placeholder="010-1234-5678" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-300" />
+                <button type="button" id="btnSendSms" class="px-3 py-2.5 rounded-xl bg-slate-900 text-white font-bold whitespace-nowrap">인증번호 받기</button>
+              </div>
+              <div id="smsCodeArea" class="${pendingSmsCode ? '' : 'hidden'} space-y-2">
+                <div class="bg-blue-50 border border-blue-200 rounded-xl p-2.5 text-[11px] text-blue-900">
+                  <b>데모 SMS 발송됨:</b> 인증번호 <span class="font-mono font-extrabold">${pendingSmsCode || ''}</span>
+                </div>
+                <div class="flex gap-2">
+                  <input name="code" maxlength="6" placeholder="인증번호 6자리" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 font-mono" />
+                  <button type="submit" class="px-4 py-2.5 rounded-xl bg-teal-600 text-white font-bold whitespace-nowrap">확인 · 가입</button>
+                </div>
+              </div>
+            </form>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-600 leading-relaxed">
+              <b>안내:</b> 현재 프로토타입에서는 시뮬레이션 인증으로 동작합니다. 실서비스 전환 시에는 <b>Supabase Auth(카카오·네이버 OAuth)</b> 및 <b>토스·PASS 본인인증 API</b>를 서버에 연결해 실제 신원 확인을 수행해야 합니다.
+            </div>
+          </div>
+        `);
+
+        const sendBtn = document.getElementById('btnSendSms');
+        if (sendBtn) {
+          sendBtn.addEventListener('click', () => {
+            const form = document.getElementById('smsAuthForm');
+            const ph = (new FormData(form).get('phone') || '').trim();
+            if (ph.replace(/\D/g, '').length < 10) {
+              toast('올바른 휴대폰 번호를 입력해 주세요.', 'warn');
+              return;
+            }
+            pendingSmsPhone = ph;
+            pendingSmsCode = String(Math.floor(100000 + Math.random() * 900000));
+            openAuthModal();
+            toast(`데모 인증번호(${pendingSmsCode})가 발급되었습니다.`, 'success');
+          });
+        }
+
+        const smsForm = document.getElementById('smsAuthForm');
+        if (smsForm) {
+          smsForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const entered = (fd.get('code') || '').trim();
+            if (!pendingSmsCode || entered !== pendingSmsCode) {
+              toast('인증번호가 일치하지 않습니다.', 'danger');
+              return;
+            }
+            state.currentGuardian.phone = pendingSmsPhone;
+            state.currentGuardian.authMethod = '휴대폰 인증';
+            state.currentGuardian.verified = true;
+            pendingSmsCode = null;
+            addAuditLog('이용자', '휴대폰 본인인증 완료', maskPhone(pendingSmsPhone));
+            closeModal();
+            render();
+            toast('휴대폰 본인인증이 완료되었습니다!', 'success');
+          });
+        }
+      }
+
+      let qnaFilterCat = '전체';
+      let qnaSearchQuery = '';
+
+      function openQnaModal() {
+        if (!Array.isArray(state.faqs)) state.faqs = [];
+        const cats = ['전체', '가입·인증', '예약·결제', '실시간 위치', '취소·환불', '개인정보·보안', '기타'];
+        const q = qnaSearchQuery.trim().toLowerCase();
+        const list = state.faqs.filter(item => {
+          const okCat = qnaFilterCat === '전체' || item.category === qnaFilterCat;
+          const okQ = !q || item.q.toLowerCase().includes(q) || (item.a || '').toLowerCase().includes(q);
+          return okCat && okQ;
+        });
+
+        openModal(`
+          <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 class="font-bold text-base">도움말 · Q&A</h3>
+              <div class="text-[11px] text-slate-500 mt-0.5">자주 묻는 질문을 찾거나 궁금한 점을 직접 남길 수 있습니다.</div>
+            </div>
+            <button data-action="close-modal" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div class="p-4 space-y-3 overflow-y-auto max-h-[75vh] text-xs">
+            <input id="qnaSearchInput" value="${esc(qnaSearchQuery)}" placeholder="키워드 검색 (예: 환불, 카카오, 위치, 비밀번호)..." class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              ${cats.map(c => `
+                <button data-qna-cat="${c}" class="px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap border ${qnaFilterCat === c ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200'}">${c}</button>
+              `).join('')}
+            </div>
+
+            <div class="space-y-2">
+              ${list.length === 0 ? `<div class="text-center text-slate-400 py-6">일치하는 Q&A가 없습니다. 아래에서 직접 질문해 보세요.</div>` : list.map(item => `
+                <details class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                  <summary class="px-3.5 py-2.5 font-bold text-slate-900 cursor-pointer flex items-center justify-between gap-2">
+                    <span class="truncate"><span class="text-teal-700 mr-1.5">Q.</span>${esc(item.q)}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${item.answered ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800'}">${esc(item.answered ? item.category : '답변대기')}</span>
+                  </summary>
+                  <div class="px-3.5 pb-3 pt-1 text-slate-600 leading-relaxed bg-slate-50 border-t border-slate-100">
+                    ${item.a ? `<b class="text-teal-700">A.</b> ${esc(item.a)}` : '운영팀이 확인 중입니다. 빠른 문의는 고객센터로 접수됩니다.'}
+                  </div>
+                </details>
+              `).join('')}
+            </div>
+
+            <form id="qnaAskForm" class="pt-3 border-t border-slate-200 space-y-2">
+              <div class="font-bold text-slate-900">찾는 답변이 없나요? 새 질문 등록</div>
+              <div class="grid grid-cols-3 gap-2">
+                <select name="category" class="px-2 py-2 rounded-xl border border-slate-300 bg-white">
+                  ${cats.filter(c => c !== '전체').map(c => `<option value="${c}">${c}</option>`).join('')}
+                </select>
+                <input required name="q" placeholder="질문을 입력하세요..." class="col-span-2 px-3 py-2 rounded-xl border border-slate-300" />
+              </div>
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold hover:bg-slate-800">질문 등록하기</button>
+            </form>
+          </div>
+        `);
+
+        const sInp = document.getElementById('qnaSearchInput');
+        if (sInp) {
+          sInp.addEventListener('input', (e) => {
+            qnaSearchQuery = e.target.value;
+            const pos = e.target.selectionStart;
+            openQnaModal();
+            const n = document.getElementById('qnaSearchInput');
+            if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+          });
+        }
+
+        document.querySelectorAll('[data-qna-cat]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            qnaFilterCat = btn.dataset.qnaCat;
+            openQnaModal();
+          });
+        });
+
+        const askForm = document.getElementById('qnaAskForm');
+        if (askForm) {
+          askForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const qTxt = (fd.get('q') || '').trim();
+            if (qTxt.length < 3) return toast('질문을 3자 이상 입력해 주세요.', 'warn');
+            state.faqs.unshift({
+              id: 'fq-' + Date.now(),
+              category: fd.get('category'),
+              q: qTxt,
+              a: '',
+              author: state.currentGuardian.name,
+              answered: false
+            });
+            addAuditLog('이용자', 'Q&A 질문 등록', qTxt.slice(0, 20));
+            saveState();
+            qnaFilterCat = '전체';
+            qnaSearchQuery = '';
+            openQnaModal();
+            toast('질문이 등록되었습니다! 운영팀 답변 대기 상태로 표시됩니다.', 'success');
+          });
+        }
+      }
+
       function openDbConfigModal() {
         const cfg = loadDbCfg();
         openModal(`
@@ -1998,6 +2869,20 @@
           const fd = new FormData(e.target);
           const url = (fd.get('url') || '').trim();
           const anonKey = (fd.get('anonKey') || '').trim();
+          if (anonKey.includes('service_role')) {
+            toast('보안 경고: service_role 비밀 키는 절대 브라우저에 넣을 수 없습니다! anon public key만 입력하세요.', 'danger');
+            return;
+          }
+          try {
+            const parts = anonKey.split('.');
+            if (parts.length === 3) {
+              const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+              if (payload && payload.role === 'service_role') {
+                toast('보안 경고: service_role 비밀 키가 감지되어 차단되었습니다. anon 공개 키만 입력하세요.', 'danger');
+                return;
+              }
+            }
+          } catch (err) {}
           saveDbCfg({ url, anonKey });
           const ok = await connectSupabase(url, anonKey, false);
           if (ok) closeModal();
@@ -2014,6 +2899,8 @@
       }
 
       document.getElementById('btnDbConfig').addEventListener('click', openDbConfigModal);
+      document.getElementById('btnOpenQna').addEventListener('click', openQnaModal);
+      document.getElementById('btnOpenAuth').addEventListener('click', openAuthModal);
 
       render();
       updateDbBadge();
@@ -2026,8 +2913,7 @@
 <script>
 document.addEventListener('click', async (e)=>{
   if(!e.target.closest('#btnShare')) return;
-  const url=location.href;
-  let done=false;
+  const url=location.href; let done=false;
   if(navigator.share){ try{ await navigator.share({title:'Protector', url}); done=true; }catch(_){} }
   if(!done){ try{ await navigator.clipboard.writeText(url); alert('링크가 복사됐어요: '+url); done=true; }catch(_){} }
   if(!done){ const t=document.createElement('textarea'); t.value=url; document.body.appendChild(t); t.select(); try{document.execCommand('copy'); alert('링크가 복사됐어요: '+url);}catch(_){ prompt('링크를 복사하세요', url); } t.remove(); }
