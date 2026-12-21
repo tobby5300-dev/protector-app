@@ -1,0 +1,2026 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Protector — 병원동행·간병 매칭 통합 프로토타입</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --brand: #0f766e;
+      --brand-dark: #115e59;
+      --brand-soft: #ccfbf1;
+      --accent: #2563eb;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    .phone-frame {
+      max-width: 440px;
+      margin: 0 auto;
+      min-height: calc(100vh - 64px);
+      background: #f8fafc;
+      box-shadow: 0 20px 60px -15px rgba(15, 23, 42, 0.14);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    @media (min-width: 640px) {
+      .phone-wrap {
+        padding: 20px 16px 32px;
+      }
+      .phone-frame {
+        border-radius: 32px;
+        border: 1px solid #e2e8f0;
+        min-height: 760px;
+        max-height: calc(100vh - 104px);
+        overflow: hidden;
+      }
+      .phone-scroll {
+        overflow-y: auto;
+        flex: 1;
+      }
+    }
+    @media (max-width: 639px) {
+      .phone-frame {
+        min-height: calc(100vh - 60px);
+      }
+      .phone-scroll {
+        flex: 1;
+        padding-bottom: 84px;
+      }
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .fade-in { animation: fadeIn 0.2s ease-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .pulse-dot {
+      position: relative;
+    }
+    .pulse-dot::after {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 9999px;
+      background: currentColor;
+      opacity: 0.25;
+      animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+    @keyframes ping {
+      75%, 100% { transform: scale(1.8); opacity: 0; }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900">
+
+  <!-- Top Global Role Switcher -->
+  <header class="sticky top-0 z-40 bg-slate-900/95 backdrop-blur text-white border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-teal-500 flex items-center justify-center shrink-0">
+          <i data-lucide="shield-plus" class="w-5 h-5 text-white"></i>
+        </div>
+        <div class="truncate">
+          <span class="font-bold tracking-tight text-sm sm:text-base">Protector</span>
+          <span class="hidden sm:inline text-xs text-slate-400 ml-2">병원동행·간병 통합 프로토타입</span>
+        </div>
+      </div>
+
+      <!-- Role Switcher Tabs -->
+      <nav id="roleTabs" class="flex items-center bg-slate-800 p-1 rounded-xl gap-1">
+        <button data-role="guardian" class="role-tab px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="heart-handshake" class="w-3.5 h-3.5"></i>
+          <span>보호자 앱</span>
+        </button>
+        <button data-role="manager" class="role-tab px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="stethoscope" class="w-3.5 h-3.5"></i>
+          <span>매니저 앱</span>
+          <span id="mgrBadge" class="hidden px-1.5 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-900 font-bold">0</span>
+        </button>
+        <button data-role="admin" class="role-tab px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i>
+          <span>관리자 웹</span>
+          <span id="adminAlertBadge" class="hidden px-1.5 py-0.5 text-[10px] rounded-full bg-rose-500 text-white font-bold">0</span>
+        </button>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        <button id="btnDbConfig" title="Supabase 실시간 DB 연결 설정" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap">
+          <span id="dbStatusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <i data-lucide="database" class="w-3.5 h-3.5"></i>
+          <span class="hidden md:inline" id="dbStatusLabel">로컬 모드</span>
+        </button>
+        <button id="btnResetData" title="초기 샘플 데이터로 되돌리기" class="px-2.5 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-1 whitespace-nowrap">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span class="hidden md:inline">초기화</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main id="appRoot" class="min-h-[calc(100vh-56px)]"></main>
+
+  <!-- Global Modal Container -->
+  <div id="modalRoot" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
+    <div id="modalPanel" class="bg-white w-full sm:max-w-lg sm:rounded-2xl rounded-t-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden fade-in"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastRoot" class="fixed bottom-5 right-4 left-4 sm:left-auto z-[60] flex flex-col gap-2 pointer-events-none items-center sm:items-end"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'protector_proto_state_v1';
+
+      // Initial grounded realistic sample state (single source of truth across all 3 roles)
+      function createInitialState() {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const fmtDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        const tomorrow = new Date(now.getTime() + 86400000);
+        const dayAfter = new Date(now.getTime() + 86400000 * 2);
+
+        return {
+          role: 'guardian',
+          guardianTab: 'home',
+          managerTab: 'jobs',
+          adminTab: 'dashboard',
+          currentGuardian: {
+            id: 'u-1',
+            name: '김지영',
+            roleType: '보호자',
+            phone: '010-4821-7390',
+            verified: true,
+            inviteCode: 'PRT-7294',
+            card: '국민카드 ****-4821',
+            patients: [
+              { id: 'p-1', name: '김영수', age: 76, relation: '부친', note: '무릎 관절 수술 후 휠체어 이동 지원 필요, 혈압약 복용', address: '성남시 분당구 정자동 178-1' },
+              { id: 'p-2', name: '박순자', age: 73, relation: '모친', note: '내과 정기검진 동행, 큰 글씨 안내 선호', address: '성남시 분당구 수내동 22-4' }
+            ]
+          },
+          currentManagerId: 'm-1',
+          settings: {
+            baseRatePerHour: 22000,
+            wheelchairFee: 5000,
+            hospitalPickupFee: 3000,
+            commissionRates: {
+              '일반': 15,
+              '프로': 12,
+              '베스트': 8
+            },
+            incentiveBonuses: {
+              '일반': 0,
+              '프로': 3000,
+              '베스트': 7000
+            },
+            refundRules: {
+              over24h: 100,
+              between12and24h: 50,
+              under12h: 0
+            }
+          },
+          coupons: [
+            { id: 'c-1', title: '첫 동행 5,000원 할인', amount: 5000, minAmount: 30000, used: false },
+            { id: 'c-2', title: '재이용 감사 3,000원 할인', amount: 3000, minAmount: 20000, used: false }
+          ],
+          managers: [
+            {
+              id: 'm-1',
+              name: '이서연',
+              grade: '베스트',
+              rating: 4.9,
+              completedCount: 142,
+              area: '성남시 분당구',
+              active: true,
+              approved: true,
+              license: '간호조무사 · 요양보호사 1급',
+              intro: '대학병원 외래·입퇴원 동행 4년 경력. 진료 내용 요약 리포트를 꼼꼼히 공유합니다.',
+              bank: '신한은행 110-***-88241',
+              walletBalance: 248000,
+              tags: ['휠체어 가능', '진료 요약', '분당·강남권']
+            },
+            {
+              id: 'm-2',
+              name: '박민호',
+              grade: '프로',
+              rating: 4.7,
+              completedCount: 68,
+              area: '성남시 분당구·용인시',
+              active: true,
+              approved: true,
+              license: '사회복지사 2급 · 응급처치 수료',
+              intro: '거동이 불편하신 어르신 부축 및 검사실 이동에 강점이 있습니다.',
+              bank: '국민은행 412-***-19302',
+              walletBalance: 112000,
+              tags: ['부축·승하차', '장거리 가능', '남성 매니저']
+            },
+            {
+              id: 'm-3',
+              name: '정하은',
+              grade: '일반',
+              rating: 4.5,
+              completedCount: 14,
+              area: '서울 송파구·강남구',
+              active: false,
+              approved: false,
+              license: '요양보호사 1급 (심사 대기)',
+              intro: '서울아산병원·삼성서울병원 동선 숙지, 친절하게 동행해 드립니다.',
+              bank: '토스뱅크 1000-***-4410',
+              walletBalance: 0,
+              tags: ['아산·삼성병원', '심사대기']
+            }
+          ],
+          users: [
+            { id: 'u-1', name: '김지영', role: '보호자', phone: '010-4821-7390', bookings: 4, status: '활성', joinedAt: '2026-09-12' },
+            { id: 'u-2', name: '최현우', role: '보호자', phone: '010-9102-3381', bookings: 2, status: '활성', joinedAt: '2026-10-03' },
+            { id: 'u-3', name: '분당행복요양센터', role: '센터', phone: '031-711-2040', bookings: 11, status: '활성', joinedAt: '2026-08-22' }
+          ],
+          bookings: [
+            {
+              id: 'BK-2401',
+              type: '동행',
+              guardianId: 'u-1',
+              guardianName: '김지영',
+              patientName: '김영수 (76세)',
+              patientNote: '무릎 관절 수술 후 휠체어 이동 지원 필요',
+              pickup: '성남시 분당구 정자동 178-1',
+              hospital: '분당서울대학교병원 본관 정형외과',
+              date: fmtDate(now),
+              time: '14:00',
+              hours: 3,
+              wheelchair: true,
+              status: '진행중', // 모집중 | 배정완료 | 진행중 | 완료 | 취소
+              stepIndex: 2, // 0:픽업이동, 1:환자픽업, 2:병원도착·진료, 3:귀가완료
+              managerId: 'm-1',
+              managerName: '이서연',
+              basePrice: 74000,
+              discount: 0,
+              extraPrice: 0,
+              extraReason: '',
+              totalPrice: 74000,
+              refundAmount: 0,
+              reviewed: false,
+              alert: null,
+              medicalMemo: '오후 2시 15분 정형외과 접수 완료. 엑스레이 촬영 대기 중이며, 통증 완화제 처방 예정.',
+              messages: [
+                { sender: 'manager', text: '안녕하세요 보호자님, 정자동 자택 앞에서 어르신 뵙고 병원 출발했습니다.', time: '13:42' },
+                { sender: 'guardian', text: '감사합니다! 대기 시간이 길면 편하게 말씀해 주세요.', time: '13:45' },
+                { sender: 'manager', text: '본관 2층 정형외과 도착해서 접수 마쳤습니다. 곧 진료 들어갑니다.', time: '14:15' }
+              ]
+            },
+            {
+              id: 'BK-2402',
+              type: '동행',
+              guardianId: 'u-2',
+              guardianName: '최현우',
+              patientName: '최민석 (81세)',
+              patientNote: '안과 백내장 검진 후 동행 귀가, 눈부심 있어 부축 필요',
+              pickup: '성남시 분당구 야탑동 351',
+              hospital: '삼성서울병원 안과센터',
+              date: fmtDate(tomorrow),
+              time: '09:30',
+              hours: 4,
+              wheelchair: false,
+              status: '모집중',
+              stepIndex: 0,
+              managerId: null,
+              managerName: null,
+              basePrice: 91000,
+              discount: 0,
+              extraPrice: 0,
+              extraReason: '',
+              totalPrice: 91000,
+              refundAmount: 0,
+              reviewed: false,
+              alert: null,
+              medicalMemo: '',
+              messages: []
+            },
+            {
+              id: 'BK-2403',
+              type: '간병',
+              guardianId: 'u-3',
+              guardianName: '분당행복요양센터',
+              patientName: '송말례 (79세)',
+              patientNote: '고관절 수술 후 1일 입원 간병, 식사·화장실 보조',
+              pickup: '서울 송파구 올림픽로43길 88',
+              hospital: '서울아산병원 동관 11병동',
+              date: fmtDate(dayAfter),
+              time: '10:00',
+              hours: 6,
+              wheelchair: true,
+              status: '모집중',
+              stepIndex: 0,
+              managerId: null,
+              managerName: null,
+              basePrice: 140000,
+              discount: 0,
+              extraPrice: 0,
+              extraReason: '',
+              totalPrice: 140000,
+              refundAmount: 0,
+              reviewed: false,
+              alert: null,
+              medicalMemo: '',
+              messages: []
+            },
+            {
+              id: 'BK-2398',
+              type: '동행',
+              guardianId: 'u-1',
+              guardianName: '김지영',
+              patientName: '박순자 (73세)',
+              patientNote: '내과 혈액검사 및 정기 진료',
+              pickup: '성남시 분당구 수내동 22-4',
+              hospital: '분당차병원 내과',
+              date: '2026-12-16',
+              time: '10:00',
+              hours: 2,
+              wheelchair: false,
+              status: '완료',
+              stepIndex: 3,
+              managerId: 'm-1',
+              managerName: '이서연',
+              basePrice: 47000,
+              discount: 5000,
+              extraPrice: 0,
+              extraReason: '',
+              totalPrice: 42000,
+              refundAmount: 0,
+              reviewed: true,
+              rating: 5,
+              reviewText: '어머니께서 너무 편했다고 좋아하셨어요. 진료 내용도 문자 정리로 보내주셔서 감사했습니다.',
+              alert: null,
+              medicalMemo: '콜레스테롤 수치 정상, 다음 정기검진 3개월 뒤 예약 완료.',
+              messages: []
+            }
+          ],
+          community: [
+            {
+              id: 'cm-1',
+              category: '동행후기',
+              author: '김지영',
+              title: '분당서울대병원 휠체어 동행 팁 공유해요',
+              content: '본관 지하 1층 휠체어 대여소가 오전 9시 이후에는 대기 줄이 길어집니다. 매니저님께 미리 요청드리니 수월하게 진행했어요.',
+              likes: 18,
+              liked: false,
+              date: '2026-12-18',
+              comments: [
+                { author: '이서연 매니저', text: '좋은 정보 감사합니다! 정문 하차장 쪽도 오전엔 덜 혼잡합니다.' }
+              ]
+            },
+            {
+              id: 'cm-2',
+              category: '질문',
+              author: '최현우',
+              title: '진료가 예상보다 길어지면 추가 결제는 어떻게 되나요?',
+              content: '안과 검사 대기가 길어질 때 30분 단위로 연장 가능한지 궁금합니다.',
+              likes: 7,
+              liked: false,
+              date: '2026-12-19',
+              comments: [
+                { author: '운영팀', text: '동행 완료 시 매니저가 입력한 초과 시간·비용을 보호자 승인 후 합산 결제하도록 통합되어 있습니다.' }
+              ]
+            }
+          ],
+          notices: [
+            { id: 'n-1', title: '[공지] 24시간 기준 취소·환불 규정 통합 안내', date: '2026-12-15', body: '예약 시작 24시간 전 100%, 12~24시간 전 50%, 12시간 미만 취소 시 환불 불가로 자동 계산됩니다.' },
+            { id: 'n-2', title: '[업데이트] 귀가 오류·긴급 SOS 실시간 관제 기능 오픈', date: '2026-12-10', body: '매니저·보호자 앱에서 비상 알림을 보내면 관리자 웹에 즉시 경보가 표시되어 빠르게 대응합니다.' }
+          ],
+          reports: [
+            { id: 'rp-1', target: '커뮤니티 게시글 cm-2', reporter: '자동필터', reason: '문의 유형 확인', status: '처리완료', date: '2026-12-19' }
+          ],
+          payouts: [
+            { id: 'po-1', managerId: 'm-1', managerName: '이서연', amount: 150000, status: '지급완료', date: '2026-12-14' }
+          ],
+          monthlyRevenue: [
+            { month: '7월', revenue: 420, bookings: 62 },
+            { month: '8월', revenue: 510, bookings: 75 },
+            { month: '9월', revenue: 595, bookings: 88 },
+            { month: '10월', revenue: 640, bookings: 96 },
+            { month: '11월', revenue: 735, bookings: 112 },
+            { month: '12월', revenue: 810, bookings: 124 }
+          ]
+        };
+      }
+
+      let state = loadState();
+      let revenueChartInstance = null;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.bookings && parsed.managers) return parsed;
+          }
+        } catch (e) {}
+        return createInitialState();
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {}
+      }
+
+      function won(n) {
+        return Number(n || 0).toLocaleString('ko-KR') + '원';
+      }
+
+      function esc(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function toast(msg, tone = 'dark') {
+        const root = document.getElementById('toastRoot');
+        const el = document.createElement('div');
+        const colors = {
+          dark: 'bg-slate-900 text-white',
+          success: 'bg-teal-700 text-white',
+          warn: 'bg-amber-600 text-white',
+          danger: 'bg-rose-600 text-white'
+        };
+        el.className = `${colors[tone] || colors.dark} px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-medium max-w-sm fade-in pointer-events-auto`;
+        el.textContent = msg;
+        root.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s';
+          setTimeout(() => el.remove(), 250);
+        }, 2800);
+      }
+
+      function openModal(html) {
+        const root = document.getElementById('modalRoot');
+        const panel = document.getElementById('modalPanel');
+        panel.innerHTML = html;
+        root.classList.remove('hidden');
+        root.classList.add('flex');
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function closeModal() {
+        const root = document.getElementById('modalRoot');
+        root.classList.add('hidden');
+        root.classList.remove('flex');
+      }
+
+      document.getElementById('modalRoot').addEventListener('click', (e) => {
+        if (e.target.id === 'modalRoot') closeModal();
+      });
+
+      function calcQuote({ hours, wheelchair, couponId }) {
+        const base = Number(hours || 2) * state.settings.baseRatePerHour + state.settings.hospitalPickupFee;
+        const wheel = wheelchair ? state.settings.wheelchairFee : 0;
+        const subtotal = base + wheel;
+        let discount = 0;
+        if (couponId) {
+          const c = state.coupons.find(x => x.id === couponId && !x.used);
+          if (c && subtotal >= c.minAmount) discount = c.amount;
+        }
+        return { base, wheel, subtotal, discount, total: Math.max(0, subtotal - discount) };
+      }
+
+      function calcRefund(booking) {
+        const dt = new Date(`${booking.date}T${booking.time}:00`);
+        const diffHours = (dt.getTime() - Date.now()) / 3600000;
+        if (diffHours >= 24) return { pct: state.settings.refundRules.over24h, amount: booking.totalPrice, label: '시작 24시간 이전 (전액 환불)' };
+        if (diffHours >= 12) return { pct: state.settings.refundRules.between12and24h, amount: Math.round(booking.totalPrice * (state.settings.refundRules.between12and24h / 100)), label: '12~24시간 이내 (50% 환불)' };
+        return { pct: state.settings.refundRules.under12h, amount: 0, label: '12시간 미만 (환불 불가)' };
+      }
+
+      function calcManagerNet(grossPrice, grade) {
+        const rate = state.settings.commissionRates[grade] ?? 15;
+        const bonus = state.settings.incentiveBonuses[grade] ?? 0;
+        const fee = Math.round(grossPrice * (rate / 100));
+        return { rate, fee, bonus, net: grossPrice - fee + bonus };
+      }
+
+      function getCurrentManager() {
+        return state.managers.find(m => m.id === state.currentManagerId) || state.managers[0];
+      }
+
+      function statusPill(status) {
+        const map = {
+          '모집중': 'bg-amber-100 text-amber-800',
+          '배정완료': 'bg-blue-100 text-blue-800',
+          '진행중': 'bg-teal-100 text-teal-800',
+          '완료': 'bg-slate-200 text-slate-700',
+          '취소': 'bg-rose-100 text-rose-700'
+        };
+        return `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${map[status] || 'bg-slate-100 text-slate-700'}">${esc(status)}</span>`;
+      }
+
+      function updateHeaderBadges() {
+        document.querySelectorAll('.role-tab').forEach(btn => {
+          const active = btn.dataset.role === state.role;
+          btn.className = `role-tab px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap ${
+            active ? 'bg-teal-500 text-white shadow' : 'text-slate-300 hover:text-white hover:bg-slate-700'
+          }`;
+        });
+
+        const openJobs = state.bookings.filter(b => b.status === '모집중').length;
+        const mgrBadge = document.getElementById('mgrBadge');
+        if (openJobs > 0) {
+          mgrBadge.textContent = openJobs;
+          mgrBadge.classList.remove('hidden');
+        } else {
+          mgrBadge.classList.add('hidden');
+        }
+
+        const alerts = state.bookings.filter(b => b.alert && !b.alert.resolved).length + state.managers.filter(m => !m.approved).length;
+        const adminBadge = document.getElementById('adminAlertBadge');
+        if (alerts > 0) {
+          adminBadge.textContent = alerts;
+          adminBadge.classList.remove('hidden');
+        } else {
+          adminBadge.classList.add('hidden');
+        }
+      }
+
+      function render() {
+        saveState();
+        updateHeaderBadges();
+        const root = document.getElementById('appRoot');
+        if (revenueChartInstance) {
+          revenueChartInstance.destroy();
+          revenueChartInstance = null;
+        }
+        if (state.role === 'guardian') root.innerHTML = renderGuardianApp();
+        else if (state.role === 'manager') root.innerHTML = renderManagerApp();
+        else root.innerHTML = renderAdminWeb();
+
+        if (window.lucide) lucide.createIcons();
+        if (state.role === 'admin' && state.adminTab === 'dashboard') {
+          initAdminChart();
+        }
+      }
+
+      /* =========================
+         1. GUARDIAN / PATIENT APP
+      ========================= */
+      function renderGuardianApp() {
+        const tabs = [
+          { id: 'home', label: '홈', icon: 'home' },
+          { id: 'bookings', label: '예약·추적', icon: 'map-pin' },
+          { id: 'community', label: '커뮤니티', icon: 'message-square' },
+          { id: 'my', label: '마이', icon: 'user' }
+        ];
+        let body = '';
+        if (state.guardianTab === 'home') body = renderGuardianHome();
+        else if (state.guardianTab === 'bookings') body = renderGuardianBookings();
+        else if (state.guardianTab === 'community') body = renderGuardianCommunity();
+        else body = renderGuardianMy();
+
+        return `
+          <div class="phone-wrap">
+            <div class="phone-frame">
+              <div class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shrink-0">
+                <div>
+                  <div class="text-[11px] text-teal-700 font-semibold">성남시 분당구 정자동</div>
+                  <div class="text-sm font-bold text-slate-900">보호자 · 환자 모드</div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button data-action="open-sos" class="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold flex items-center gap-1 hover:bg-rose-100">
+                    <i data-lucide="siren" class="w-3.5 h-3.5"></i> SOS
+                  </button>
+                  <button data-action="open-booking-modal" data-type="동행" class="px-2.5 py-1.5 rounded-lg bg-teal-600 text-white text-[11px] font-bold hover:bg-teal-700">
+                    + 예약
+                  </button>
+                </div>
+              </div>
+
+              <div class="phone-scroll no-scrollbar px-4 py-4 space-y-4">
+                ${body}
+              </div>
+
+              <nav class="bg-white border-t border-slate-200 grid grid-cols-4 shrink-0 sticky bottom-0 sm:static">
+                ${tabs.map(t => {
+                  const active = state.guardianTab === t.id;
+                  return `
+                    <button data-gtab="${t.id}" class="py-2.5 flex flex-col items-center gap-0.5 text-[11px] font-semibold transition ${active ? 'text-teal-700' : 'text-slate-400 hover:text-slate-600'}">
+                      <i data-lucide="${t.icon}" class="w-5 h-5"></i>
+                      <span>${t.label}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </nav>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderGuardianHome() {
+        const activeBooking = state.bookings.find(b => b.guardianId === 'u-1' && (b.status === '진행중' || b.status === '배정완료'));
+        const approvedMgrs = state.managers.filter(m => m.approved);
+        const steps = ['픽업 이동', '환자 픽업', '병원 도착', '귀가 완료'];
+
+        return `
+          <!-- Quick CTA Hero -->
+          <div class="rounded-2xl bg-gradient-to-br from-teal-700 to-emerald-600 text-white p-4 shadow-md">
+            <div class="text-xs text-teal-100 font-medium">복잡한 가입 절차 없이 바로 견적 확인</div>
+            <h2 class="text-lg font-extrabold mt-1 leading-snug">오늘 부모님 병원 동행,<br/>믿을 수 있는 매니저와 함께</h2>
+            <div class="grid grid-cols-2 gap-2 mt-4">
+              <button data-action="open-booking-modal" data-type="동행" class="bg-white text-teal-800 rounded-xl py-2.5 px-3 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-teal-50 transition">
+                <i data-lucide="car" class="w-4 h-4"></i> 병원동행 예약
+              </button>
+              <button data-action="open-booking-modal" data-type="간병" class="bg-teal-800/60 border border-teal-400/40 text-white rounded-xl py-2.5 px-3 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-teal-800 transition">
+                <i data-lucide="bed-double" class="w-4 h-4"></i> 간병 구인 등록
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Live Tracking Card -->
+          ${activeBooking ? `
+            <div class="bg-white rounded-2xl border border-teal-200 p-4 shadow-sm space-y-3">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-teal-500 text-teal-500 pulse-dot"></span>
+                  <span class="text-xs font-bold text-teal-800">실시간 동행 진행 중 · ${esc(activeBooking.id)}</span>
+                </div>
+                ${statusPill(activeBooking.status)}
+              </div>
+              <div>
+                <div class="font-bold text-sm text-slate-900">${esc(activeBooking.hospital)}</div>
+                <div class="text-xs text-slate-500 mt-0.5">${esc(activeBooking.patientName)} · ${esc(activeBooking.managerName)} 매니저</div>
+              </div>
+              <div class="grid grid-cols-4 gap-1 pt-1">
+                ${steps.map((s, idx) => `
+                  <div class="text-center">
+                    <div class="h-1.5 rounded-full ${idx <= activeBooking.stepIndex ? 'bg-teal-600' : 'bg-slate-200'}"></div>
+                    <div class="text-[10px] mt-1 font-semibold ${idx <= activeBooking.stepIndex ? 'text-teal-700' : 'text-slate-400'}">${s}</div>
+                  </div>
+                `).join('')}
+              </div>
+              ${activeBooking.medicalMemo ? `
+                <div class="bg-teal-50 rounded-xl p-2.5 text-xs text-teal-900">
+                  <span class="font-bold">진료 메모:</span> ${esc(activeBooking.medicalMemo)}
+                </div>
+              ` : ''}
+              <div class="grid grid-cols-2 gap-2">
+                <button data-action="open-chat" data-id="${activeBooking.id}" class="py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center justify-center gap-1.5">
+                  <i data-lucide="message-circle" class="w-3.5 h-3.5"></i> 채팅 · 안심번호
+                </button>
+                <button data-action="open-booking-detail" data-id="${activeBooking.id}" class="py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200">
+                  상세 보기
+                </button>
+              </div>
+            </div>
+          ` : ''}
+
+          <!-- Verified Nearby Managers -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-sm font-bold text-slate-900">주변 인증 매니저</h3>
+              <span class="text-[11px] text-slate-500">승인 완료 ${approvedMgrs.length}명</span>
+            </div>
+            <div class="space-y-2.5">
+              ${approvedMgrs.map(m => `
+                <button data-action="open-manager-detail" data-id="${m.id}" class="w-full text-left bg-white rounded-2xl border border-slate-200 p-3.5 hover:border-teal-400 transition flex items-start gap-3">
+                  <div class="w-11 h-11 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center font-extrabold text-sm shrink-0">
+                    ${esc(m.name[0])}
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="font-bold text-sm text-slate-900">${esc(m.name)}</span>
+                      <span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold">${esc(m.grade)}</span>
+                      <span class="text-[11px] text-amber-600 font-semibold ml-auto">★ ${m.rating} (${m.completedCount})</span>
+                    </div>
+                    <div class="text-[11px] text-slate-500 mt-0.5 truncate">${esc(m.area)} · ${esc(m.license)}</div>
+                    <div class="flex flex-wrap gap-1 mt-1.5">
+                      ${m.tags.map(t => `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium">${esc(t)}</span>`).join('')}
+                    </div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderGuardianBookings() {
+        const myBookings = state.bookings.filter(b => b.guardianId === 'u-1');
+        return `
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-900">내 예약 · 이용 내역</h3>
+            <button data-action="open-booking-modal" data-type="동행" class="text-xs font-semibold text-teal-700">+ 새 예약</button>
+          </div>
+          ${myBookings.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">아직 예약 내역이 없습니다.</div>
+          ` : myBookings.map(b => `
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">${esc(b.type)}</span>
+                  <span class="text-xs text-slate-500 font-medium">${esc(b.date)} ${esc(b.time)}</span>
+                </div>
+                ${statusPill(b.status)}
+              </div>
+              <div>
+                <div class="font-bold text-sm text-slate-900">${esc(b.hospital)}</div>
+                <div class="text-xs text-slate-500 mt-0.5">${esc(b.patientName)} · ${b.managerName ? esc(b.managerName) + ' 매니저' : '매니저 매칭 대기중'}</div>
+              </div>
+              <div class="flex items-center justify-between pt-1 border-t border-slate-100">
+                <div class="text-xs font-bold text-slate-900">${won(b.totalPrice)}${b.extraPrice > 0 ? ` <span class="text-rose-600">(추가 ${won(b.extraPrice)} 포함)</span>` : ''}</div>
+                <div class="flex gap-1.5">
+                  ${(b.status === '모집중' || b.status === '배정완료') ? `
+                    <button data-action="cancel-booking" data-id="${b.id}" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-semibold">취소·환불</button>
+                  ` : ''}
+                  ${b.status === '완료' && !b.reviewed ? `
+                    <button data-action="open-review" data-id="${b.id}" class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-semibold">리뷰 작성</button>
+                  ` : ''}
+                  <button data-action="open-booking-detail" data-id="${b.id}" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">상세</button>
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        `;
+      }
+
+      function renderGuardianCommunity() {
+        return `
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-900">보호자 커뮤니티</h3>
+            <button data-action="open-post-modal" class="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold">글쓰기</button>
+          </div>
+          <div class="space-y-3">
+            ${state.community.map(p => `
+              <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="px-2 py-0.5 rounded bg-teal-50 text-teal-700 text-[10px] font-bold">${esc(p.category)}</span>
+                  <span class="text-[11px] text-slate-400">${esc(p.date)}</span>
+                </div>
+                <div class="font-bold text-sm text-slate-900">${esc(p.title)}</div>
+                <p class="text-xs text-slate-600 leading-relaxed">${esc(p.content)}</p>
+                <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                  <span class="text-slate-500">${esc(p.author)}</span>
+                  <div class="flex items-center gap-3">
+                    <button data-action="toggle-like" data-id="${p.id}" class="flex items-center gap-1 font-semibold ${p.liked ? 'text-rose-600' : 'text-slate-500'}">
+                      <i data-lucide="heart" class="w-3.5 h-3.5"></i> ${p.likes}
+                    </button>
+                    <span class="text-slate-500">댓글 ${p.comments.length}</span>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      function renderGuardianMy() {
+        const g = state.currentGuardian;
+        const unusedCoupons = state.coupons.filter(c => !c.used);
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 flex items-center gap-3">
+            <div class="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center font-bold">${esc(g.name[0])}</div>
+            <div class="flex-1">
+              <div class="font-bold text-sm">${esc(g.name)} <span class="text-[11px] text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded ml-1">${esc(g.roleType)} · 본인인증</span></div>
+              <div class="text-xs text-slate-500 mt-0.5">${esc(g.phone)} · 초대코드 <span class="font-mono font-bold text-slate-700">${esc(g.inviteCode)}</span></div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-bold text-slate-700">등록 환자 정보 (${g.patients.length})</h4>
+              <button data-action="open-add-patient" class="text-xs font-semibold text-teal-700">+ 추가</button>
+            </div>
+            ${g.patients.map(p => `
+              <div class="rounded-xl bg-slate-50 p-3 text-xs">
+                <div class="font-bold text-slate-900">${esc(p.name)} (${p.age}세 · ${esc(p.relation)})</div>
+                <div class="text-slate-500 mt-0.5">${esc(p.address)}</div>
+                <div class="text-slate-600 mt-1">${esc(p.note)}</div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+            <h4 class="text-xs font-bold text-slate-700">결제 수단 · 쿠폰함</h4>
+            <div class="flex items-center justify-between text-xs py-1">
+              <span class="text-slate-600">등록 카드</span>
+              <span class="font-semibold">${esc(g.card)}</span>
+            </div>
+            <div class="space-y-1.5 pt-1">
+              ${unusedCoupons.length === 0 ? `<div class="text-xs text-slate-400">사용 가능한 쿠폰이 없습니다.</div>` :
+                unusedCoupons.map(c => `
+                  <div class="rounded-xl border border-dashed border-teal-300 bg-teal-50/50 px-3 py-2 flex items-center justify-between text-xs">
+                    <span class="font-semibold text-teal-900">${esc(c.title)}</span>
+                    <span class="text-teal-700 font-bold">-${won(c.amount)}</span>
+                  </div>
+                `).join('')}
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+            <h4 class="text-xs font-bold text-slate-700">공지사항 · 고객센터</h4>
+            ${state.notices.map(n => `
+              <div class="text-xs border-b last:border-b-0 border-slate-100 pb-2 last:pb-0">
+                <div class="font-semibold text-slate-900">${esc(n.title)}</div>
+                <div class="text-slate-500 mt-0.5">${esc(n.body)}</div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      /* =========================
+         2. MANAGER APP
+      ========================= */
+      function renderManagerApp() {
+        const mgr = getCurrentManager();
+        const tabs = [
+          { id: 'jobs', label: '구인', icon: 'briefcase' },
+          { id: 'active', label: '진행', icon: 'navigation' },
+          { id: 'earnings', label: '수익', icon: 'wallet' },
+          { id: 'profile', label: '프로필', icon: 'award' }
+        ];
+        let body = '';
+        if (state.managerTab === 'jobs') body = renderManagerJobs(mgr);
+        else if (state.managerTab === 'active') body = renderManagerActive(mgr);
+        else if (state.managerTab === 'earnings') body = renderManagerEarnings(mgr);
+        else body = renderManagerProfile(mgr);
+
+        return `
+          <div class="phone-wrap">
+            <div class="phone-frame">
+              <div class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shrink-0">
+                <div>
+                  <div class="text-[11px] text-blue-700 font-semibold">${esc(mgr.grade)} 매니저 · 수수료 ${state.settings.commissionRates[mgr.grade]}%</div>
+                  <div class="text-sm font-bold text-slate-900">${esc(mgr.name)} 매니저</div>
+                </div>
+                <button data-action="toggle-mgr-active" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 border ${mgr.active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}">
+                  <span class="w-2 h-2 rounded-full ${mgr.active ? 'bg-emerald-500' : 'bg-slate-400'}"></span>
+                  ${mgr.active ? '활동 ON' : '휴식 중'}
+                </button>
+              </div>
+              <div class="phone-scroll no-scrollbar px-4 py-4 space-y-4">
+                ${body}
+              </div>
+              <nav class="bg-white border-t border-slate-200 grid grid-cols-4 shrink-0 sticky bottom-0 sm:static">
+                ${tabs.map(t => {
+                  const active = state.managerTab === t.id;
+                  return `
+                    <button data-mtab="${t.id}" class="py-2.5 flex flex-col items-center gap-0.5 text-[11px] font-semibold transition ${active ? 'text-blue-700' : 'text-slate-400 hover:text-slate-600'}">
+                      <i data-lucide="${t.icon}" class="w-5 h-5"></i>
+                      <span>${t.label}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </nav>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderManagerJobs(mgr) {
+        const jobs = state.bookings.filter(b => b.status === '모집중');
+        return `
+          <div class="rounded-2xl bg-slate-900 text-white p-4">
+            <div class="text-xs text-slate-300">현재 활동 지역 · ${esc(mgr.area)}</div>
+            <div class="text-lg font-extrabold mt-0.5">수락 가능한 구인 ${jobs.length}건</div>
+            <div class="text-[11px] text-teal-300 mt-1">수락 즉시 보호자 앱과 관리자 관제에 실시간 반영됩니다</div>
+          </div>
+          ${jobs.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">대기 중인 구인 건이 없습니다. 보호자 앱에서 새 예약을 등록해 보세요!</div>
+          ` : jobs.map(b => {
+            const payout = calcManagerNet(b.basePrice, mgr.grade);
+            return `
+              <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-bold">${esc(b.type)} · ${b.hours}시간</span>
+                  <span class="text-xs text-slate-500">${esc(b.date)} ${esc(b.time)}</span>
+                </div>
+                <div>
+                  <div class="font-bold text-sm text-slate-900">${esc(b.hospital)}</div>
+                  <div class="text-xs text-slate-500 mt-0.5">출발: ${esc(b.pickup)}</div>
+                  <div class="text-xs text-slate-600 mt-1 bg-slate-50 rounded-lg p-2">${esc(b.patientName)} — ${esc(b.patientNote)}</div>
+                </div>
+                <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                  <div>
+                    <div class="text-[10px] text-slate-400">예상 실수령액 (수수료 ${payout.rate}% · 인센티브 +${won(payout.bonus)})</div>
+                    <div class="text-sm font-extrabold text-blue-700">${won(payout.net)}</div>
+                  </div>
+                  <button data-action="accept-job" data-id="${b.id}" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700">
+                    수락하기
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        `;
+      }
+
+      function renderManagerActive(mgr) {
+        const mine = state.bookings.filter(b => b.managerId === mgr.id && (b.status === '배정완료' || b.status === '진행중'));
+        const steps = ['픽업 이동 시작', '환자 픽업 완료', '병원 도착 · 진료', '귀가 완료 · 정산'];
+        return `
+          <h3 class="text-sm font-bold text-slate-900">내 진행 중인 일정 (${mine.length})</h3>
+          ${mine.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">진행 중인 일정이 없습니다.</div>
+          ` : mine.map(b => `
+            <div class="bg-white rounded-2xl border border-blue-200 p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-blue-700">${esc(b.id)} · ${esc(b.date)} ${esc(b.time)}</span>
+                ${statusPill(b.status)}
+              </div>
+              <div>
+                <div class="font-bold text-sm">${esc(b.hospital)}</div>
+                <div class="text-xs text-slate-500">${esc(b.patientName)} · 보호자: ${esc(b.guardianName)}</div>
+              </div>
+              <div class="space-y-1.5">
+                ${steps.map((s, idx) => `
+                  <div class="flex items-center gap-2 text-xs ${idx <= b.stepIndex ? 'text-slate-900 font-semibold' : 'text-slate-400'}">
+                    <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${idx <= b.stepIndex ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-400'}">${idx + 1}</span>
+                    <span>${s}</span>
+                  </div>
+                `).join('')}
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                ${b.stepIndex < 3 ? `
+                  <button data-action="advance-step" data-id="${b.id}" class="py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700">
+                    ${b.stepIndex === 2 ? '완료 · 추가결제 정산' : '다음 단계 진행'}
+                  </button>
+                ` : ''}
+                <button data-action="open-chat" data-id="${b.id}" class="py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">채팅</button>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button data-action="open-memo" data-id="${b.id}" class="py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">진료 특이사항 기록</button>
+                <button data-action="report-return-error" data-id="${b.id}" class="py-1.5 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-semibold">귀가 오류 신고</button>
+              </div>
+            </div>
+          `).join('')}
+        `;
+      }
+
+      function renderManagerEarnings(mgr) {
+        const done = state.bookings.filter(b => b.managerId === mgr.id && b.status === '완료');
+        return `
+          <div class="rounded-2xl bg-gradient-to-br from-blue-700 to-indigo-600 text-white p-4">
+            <div class="text-xs text-blue-100">출금 가능 수익금</div>
+            <div class="text-2xl font-extrabold mt-1">${won(mgr.walletBalance)}</div>
+            <div class="text-[11px] text-blue-100 mt-1">${esc(mgr.bank)}</div>
+            <button data-action="request-payout" class="mt-3 w-full py-2 rounded-xl bg-white text-blue-800 text-xs font-bold hover:bg-blue-50">전액 출금 신청</button>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+            <h4 class="text-xs font-bold text-slate-700">완료 건별 정산 내역 (${done.length})</h4>
+            ${done.map(b => {
+              const net = calcManagerNet(b.basePrice + b.extraPrice, mgr.grade);
+              return `
+                <div class="flex items-center justify-between text-xs py-2 border-b last:border-b-0 border-slate-100">
+                  <div>
+                    <div class="font-semibold text-slate-900">${esc(b.hospital)}</div>
+                    <div class="text-[11px] text-slate-400">${esc(b.date)} · 총액 ${won(b.basePrice + b.extraPrice)} / 수수료 ${net.rate}%</div>
+                  </div>
+                  <div class="font-bold text-blue-700">+${won(net.net)}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+            <h4 class="text-xs font-bold text-slate-700">출금 내역</h4>
+            ${state.payouts.filter(p => p.managerId === mgr.id).map(p => `
+              <div class="flex items-center justify-between text-xs py-1">
+                <span class="text-slate-600">${esc(p.date)} · ${esc(p.status)}</span>
+                <span class="font-semibold">${won(p.amount)}</span>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      function renderManagerProfile(mgr) {
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+            <div class="flex items-center gap-3">
+              <div class="w-14 h-14 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center font-extrabold text-xl">${esc(mgr.name[0])}</div>
+              <div>
+                <div class="font-bold text-base">${esc(mgr.name)} <span class="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold">${esc(mgr.grade)}</span></div>
+                <div class="text-xs text-slate-500 mt-0.5">★ ${mgr.rating} · 완료 ${mgr.completedCount}건</div>
+              </div>
+            </div>
+            <div class="text-xs text-slate-600 leading-relaxed bg-slate-50 rounded-xl p-3">${esc(mgr.intro)}</div>
+            <div class="text-xs space-y-1">
+              <div class="flex justify-between"><span class="text-slate-500">활동 지역</span><span class="font-semibold">${esc(mgr.area)}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">인증 자격</span><span class="font-semibold">${esc(mgr.license)}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">적용 수수료율</span><span class="font-semibold text-blue-700">${state.settings.commissionRates[mgr.grade]}%</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">등급 인센티브</span><span class="font-semibold text-emerald-700">건당 +${won(state.settings.incentiveBonuses[mgr.grade])}</span></div>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2 text-xs">
+            <h4 class="font-bold text-slate-700">매니저 등급 기준 (관리자 연동)</h4>
+            ${['일반', '프로', '베스트'].map(g => `
+              <div class="flex items-center justify-between py-1.5 border-b last:border-b-0 border-slate-100">
+                <span class="font-bold ${g === mgr.grade ? 'text-blue-700' : 'text-slate-600'}">${g}${g === mgr.grade ? ' (현재)' : ''}</span>
+                <span class="text-slate-500">수수료 ${state.settings.commissionRates[g]}% · 인센티브 +${won(state.settings.incentiveBonuses[g])}</span>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      /* =========================
+         3. ADMIN WEB DASHBOARD
+      ========================= */
+      function renderAdminWeb() {
+        const navs = [
+          { id: 'dashboard', label: '대시보드', icon: 'bar-chart-3' },
+          { id: 'bookings', label: '동행·관제', icon: 'radar' },
+          { id: 'managers', label: '매니저·승인', icon: 'user-check' },
+          { id: 'settlement', label: '정산·수수료', icon: 'badge-dollar-sign' }
+        ];
+
+        let content = '';
+        if (state.adminTab === 'dashboard') content = renderAdminDashboard();
+        else if (state.adminTab === 'bookings') content = renderAdminBookings();
+        else if (state.adminTab === 'managers') content = renderAdminManagers();
+        else content = renderAdminSettlement();
+
+        return `
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
+            <aside class="lg:w-56 shrink-0">
+              <div class="bg-white rounded-2xl border border-slate-200 p-2 flex lg:flex-col gap-1 overflow-x-auto no-scrollbar">
+                ${navs.map(n => {
+                  const active = state.adminTab === n.id;
+                  return `
+                    <button data-atab="${n.id}" class="flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${active ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}">
+                      <i data-lucide="${n.icon}" class="w-4 h-4"></i>
+                      <span>${n.label}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </aside>
+            <section class="flex-1 min-w-0 space-y-5">
+              ${content}
+            </section>
+          </div>
+        `;
+      }
+
+      function renderAdminDashboard() {
+        const totalRevenue = state.bookings.filter(b => b.status !== '취소').reduce((s, b) => s + b.totalPrice, 0);
+        const activeCount = state.bookings.filter(b => b.status === '진행중' || b.status === '배정완료').length;
+        const openAlerts = state.bookings.filter(b => b.alert && !b.alert.resolved);
+        const pendingMgrs = state.managers.filter(m => !m.approved).length;
+
+        return `
+          ${openAlerts.length > 0 ? `
+            <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-start gap-2.5">
+                <i data-lucide="siren" class="w-5 h-5 text-rose-600 shrink-0 mt-0.5"></i>
+                <div class="text-xs">
+                  <div class="font-bold text-rose-900">긴급 알림 ${openAlerts.length}건 발생</div>
+                  <div class="text-rose-700 mt-0.5">${esc(openAlerts[0].id)} (${esc(openAlerts[0].patientName)}): ${esc(openAlerts[0].alert.message)}</div>
+                </div>
+              </div>
+              <button data-action="resolve-alert" data-id="${openAlerts[0].id}" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold shrink-0">조치 완료</button>
+            </div>
+          ` : ''}
+
+          <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4">
+              <div class="text-xs text-slate-500">누적 결제액(활성)</div>
+              <div class="text-xl font-extrabold text-slate-900 mt-1">${won(totalRevenue)}</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4">
+              <div class="text-xs text-slate-500">실시간 진행·배정</div>
+              <div class="text-xl font-extrabold text-teal-700 mt-1">${activeCount}건</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4">
+              <div class="text-xs text-slate-500">심사 대기 매니저</div>
+              <div class="text-xl font-extrabold text-amber-600 mt-1">${pendingMgrs}명</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4">
+              <div class="text-xs text-slate-500">등록 회원 수</div>
+              <div class="text-xl font-extrabold text-slate-900 mt-1">${state.users.length}명</div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-bold text-slate-900">월별 거래액 추이 (만 원)</h3>
+              <span class="text-xs text-slate-400">2026년 하반기</span>
+            </div>
+            <div class="relative h-64">
+              <canvas id="revenueChart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 overflow-x-auto">
+            <h3 class="text-sm font-bold text-slate-900 mb-3">최근 동행 · 간병 현황</h3>
+            <table class="w-full text-xs text-left min-w-[560px]">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-200">
+                  <th class="pb-2">예약번호</th>
+                  <th class="pb-2">유형</th>
+                  <th class="pb-2">병원 / 환자</th>
+                  <th class="pb-2">매니저</th>
+                  <th class="pb-2">금액</th>
+                  <th class="pb-2">상태</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${state.bookings.slice(0, 6).map(b => `
+                  <tr class="border-b last:border-b-0 border-slate-100">
+                    <td class="py-2.5 font-mono font-semibold">${esc(b.id)}</td>
+                    <td class="py-2.5">${esc(b.type)}</td>
+                    <td class="py-2.5 font-medium">${esc(b.hospital)}<div class="text-[11px] text-slate-400">${esc(b.patientName)}</div></td>
+                    <td class="py-2.5">${esc(b.managerName || '미배정')}</td>
+                    <td class="py-2.5 font-semibold">${won(b.totalPrice)}</td>
+                    <td class="py-2.5">${statusPill(b.status)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      function renderAdminBookings() {
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 overflow-x-auto">
+            <h3 class="text-sm font-bold text-slate-900">전체 동행 · 결제 수동 관리</h3>
+            <table class="w-full text-xs text-left min-w-[660px]">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-200">
+                  <th class="pb-2">번호</th>
+                  <th class="pb-2">일시</th>
+                  <th class="pb-2">병원</th>
+                  <th class="pb-2">보호자 / 매니저</th>
+                  <th class="pb-2">결제액</th>
+                  <th class="pb-2">상태</th>
+                  <th class="pb-2 text-right">관리</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${state.bookings.map(b => `
+                  <tr class="border-b last:border-b-0 border-slate-100">
+                    <td class="py-2.5 font-mono font-bold">${esc(b.id)}</td>
+                    <td class="py-2.5">${esc(b.date)} ${esc(b.time)}</td>
+                    <td class="py-2.5 font-medium">${esc(b.hospital)}</td>
+                    <td class="py-2.5">${esc(b.guardianName)} / ${esc(b.managerName || '미배정')}</td>
+                    <td class="py-2.5 font-semibold">${won(b.totalPrice)}${b.refundAmount ? `<div class="text-rose-600">환불 ${won(b.refundAmount)}</div>` : ''}</td>
+                    <td class="py-2.5">${statusPill(b.status)}${b.alert && !b.alert.resolved ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">경보</span>` : ''}</td>
+                    <td class="py-2.5 text-right space-x-1">
+                      ${b.alert && !b.alert.resolved ? `<button data-action="resolve-alert" data-id="${b.id}" class="px-2 py-1 rounded bg-rose-600 text-white font-semibold">경보해제</button>` : ''}
+                      ${b.status !== '취소' && b.status !== '완료' ? `<button data-action="admin-force-cancel" data-id="${b.id}" class="px-2 py-1 rounded bg-slate-100 text-slate-700 font-semibold hover:bg-rose-50 hover:text-rose-700">수동취소</button>` : ''}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      function renderAdminManagers() {
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+            <h3 class="text-sm font-bold text-slate-900">매니저 승인 · 등급 · 활동 관리</h3>
+            <div class="space-y-3">
+              ${state.managers.map(m => `
+                <div class="rounded-xl border border-slate-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <span class="font-bold text-sm">${esc(m.name)}</span>
+                      <span class="px-2 py-0.5 rounded text-[10px] font-bold ${m.approved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${m.approved ? '승인완료' : '심사대기'}</span>
+                      <span class="text-xs text-slate-500">★ ${m.rating} · 완료 ${m.completedCount}건</span>
+                    </div>
+                    <div class="text-xs text-slate-500 mt-0.5">${esc(m.area)} · ${esc(m.license)}</div>
+                  </div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <select data-action="change-grade" data-id="${m.id}" class="px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white">
+                      ${['일반', '프로', '베스트'].map(g => `<option value="${g}" ${g === m.grade ? 'selected' : ''}>${g}</option>`).join('')}
+                    </select>
+                    ${!m.approved ? `<button data-action="approve-manager" data-id="${m.id}" class="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold">승인</button>` : ''}
+                    <button data-action="issue-coupon" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">쿠폰 발급</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderAdminSettlement() {
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900">등급별 수수료율 · 인센티브 설정</h3>
+              <p class="text-xs text-slate-500 mt-0.5">저장 즉시 매니저 앱의 예상 실수령액 및 정산 내역에 반영됩니다.</p>
+            </div>
+            <div class="grid sm:grid-cols-3 gap-3">
+              ${['일반', '프로', '베스트'].map(g => `
+                <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                  <div class="font-bold text-sm text-slate-900">${g} 등급</div>
+                  <label class="block text-xs text-slate-500">수수료율 (%)
+                    <input type="number" min="0" max="50" data-rate-grade="${g}" value="${state.settings.commissionRates[g]}" class="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold" />
+                  </label>
+                  <label class="block text-xs text-slate-500">건당 인센티브 (원)
+                    <input type="number" step="1000" min="0" data-bonus-grade="${g}" value="${state.settings.incentiveBonuses[g]}" class="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold" />
+                  </label>
+                </div>
+              `).join('')}
+            </div>
+            <button data-action="save-rates" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">수수료 · 인센티브 저장</button>
+          </div>
+        `;
+      }
+
+      function initAdminChart() {
+        const canvas = document.getElementById('revenueChart');
+        if (!canvas || !window.Chart) return;
+        const ctx = canvas.getContext('2d');
+        revenueChartInstance = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: state.monthlyRevenue.map(x => x.month),
+            datasets: [
+              {
+                label: '거래액(만 원)',
+                data: state.monthlyRevenue.map(x => x.revenue),
+                backgroundColor: '#0f766e',
+                borderRadius: 8
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: { beginAtZero: true, grid: { color: '#f1f5f9' } },
+              x: { grid: { display: false } }
+            }
+          }
+        });
+      }
+
+      /* =========================
+         MODALS
+      ========================= */
+      function openBookingModal(type = '동행') {
+        const g = state.currentGuardian;
+        const unusedCoupons = state.coupons.filter(c => !c.used);
+        const tomorrow = new Date(Date.now() + 86400000);
+        const defDate = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth()+1).padStart(2,'0')}-${String(tomorrow.getDate()).padStart(2,'0')}`;
+
+        openModal(`
+          <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <h3 class="font-bold text-base">${esc(type)} 예약 신청</h3>
+            <button data-action="close-modal" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <form id="bookingForm" class="p-5 space-y-3 overflow-y-auto text-xs">
+            <div class="grid grid-cols-2 gap-2">
+              <label class="block text-slate-600 font-semibold">유형
+                <select name="type" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+                  <option value="동행" ${type === '동행' ? 'selected' : ''}>병원동행</option>
+                  <option value="간병" ${type === '간병' ? 'selected' : ''}>간병구인</option>
+                </select>
+              </label>
+              <label class="block text-slate-600 font-semibold">환자 선택
+                <select name="patientId" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+                  ${g.patients.map(p => `<option value="${p.id}">${esc(p.name)} (${p.age}세)</option>`).join('')}
+                </select>
+              </label>
+            </div>
+            <label class="block text-slate-600 font-semibold">도착 병원 · 진료과
+              <input required name="hospital" value="분당서울대학교병원 내과" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </label>
+            <div class="grid grid-cols-3 gap-2">
+              <label class="block text-slate-600 font-semibold">날짜
+                <input required type="date" name="date" value="${defDate}" class="mt-1 w-full px-2 py-2 rounded-xl border border-slate-300" />
+              </label>
+              <label class="block text-slate-600 font-semibold">시간
+                <input required type="time" name="time" value="10:00" class="mt-1 w-full px-2 py-2 rounded-xl border border-slate-300" />
+              </label>
+              <label class="block text-slate-600 font-semibold">예상 시간
+                <select name="hours" class="mt-1 w-full px-2 py-2 rounded-xl border border-slate-300 bg-white">
+                  ${[2,3,4,5,6,8].map(h => `<option value="${h}" ${h===3?'selected':''}>${h}시간</option>`).join('')}
+                </select>
+              </label>
+            </div>
+            <label class="flex items-center gap-2 bg-slate-50 rounded-xl p-3 cursor-pointer">
+              <input type="checkbox" name="wheelchair" class="rounded text-teal-600" />
+              <span class="font-semibold text-slate-700">휠체어 이동 지원 필요 (+${won(state.settings.wheelchairFee)})</span>
+            </label>
+            <label class="block text-slate-600 font-semibold">쿠폰 적용
+              <select name="couponId" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+                <option value="">선택 안 함</option>
+                ${unusedCoupons.map(c => `<option value="${c.id}">${esc(c.title)} (-${won(c.amount)})</option>`).join('')}
+              </select>
+            </label>
+            <div id="quoteBox" class="bg-teal-50 border border-teal-200 rounded-xl p-3 space-y-1 text-teal-900"></div>
+            <button type="submit" class="w-full py-3 rounded-xl bg-teal-600 text-white text-sm font-bold hover:bg-teal-700">결제 및 매칭 요청하기</button>
+          </form>
+        `);
+
+        const form = document.getElementById('bookingForm');
+        const updateQuote = () => {
+          const fd = new FormData(form);
+          const q = calcQuote({ hours: fd.get('hours'), wheelchair: fd.get('wheelchair') === 'on', couponId: fd.get('couponId') });
+          document.getElementById('quoteBox').innerHTML = `
+            <div class="flex justify-between"><span>기본 요금 + 픽업</span><span>${won(q.base)}</span></div>
+            ${q.wheel ? `<div class="flex justify-between"><span>휠체어 지원</span><span>+${won(q.wheel)}</span></div>` : ''}
+            ${q.discount ? `<div class="flex justify-between text-rose-700 font-semibold"><span>쿠폰 할인</span><span>-${won(q.discount)}</span></div>` : ''}
+            <div class="flex justify-between font-extrabold text-sm pt-1 border-t border-teal-200"><span>최종 결제 예정액</span><span>${won(q.total)}</span></div>
+          `;
+        };
+        form.addEventListener('change', updateQuote);
+        updateQuote();
+
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(form);
+          const patient = state.currentGuardian.patients.find(p => p.id === fd.get('patientId')) || state.currentGuardian.patients[0];
+          const couponId = fd.get('couponId');
+          const q = calcQuote({ hours: fd.get('hours'), wheelchair: fd.get('wheelchair') === 'on', couponId });
+          if (couponId) {
+            const c = state.coupons.find(x => x.id === couponId);
+            if (c) c.used = true;
+          }
+          const newId = 'BK-' + Math.floor(2410 + Math.random() * 500);
+          state.bookings.unshift({
+            id: newId,
+            type: fd.get('type'),
+            guardianId: 'u-1',
+            guardianName: state.currentGuardian.name,
+            patientName: `${patient.name} (${patient.age}세)`,
+            patientNote: patient.note,
+            pickup: patient.address,
+            hospital: fd.get('hospital'),
+            date: fd.get('date'),
+            time: fd.get('time'),
+            hours: Number(fd.get('hours')),
+            wheelchair: fd.get('wheelchair') === 'on',
+            status: '모집중',
+            stepIndex: 0,
+            managerId: null,
+            managerName: null,
+            basePrice: q.subtotal,
+            discount: q.discount,
+            extraPrice: 0,
+            extraReason: '',
+            totalPrice: q.total,
+            refundAmount: 0,
+            reviewed: false,
+            alert: null,
+            medicalMemo: '',
+            messages: []
+          });
+          closeModal();
+          state.guardianTab = 'bookings';
+          render();
+          toast(`${newId} 예약 등록 완료! 매니저 앱 구인 탭에 즉시 표시됩니다.`, 'success');
+        });
+      }
+
+      function openChatModal(bookingId) {
+        const b = state.bookings.find(x => x.id === bookingId);
+        if (!b) return;
+        const mySender = state.role === 'manager' ? 'manager' : 'guardian';
+        openModal(`
+          <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 class="font-bold text-sm">${esc(b.hospital)} 채팅</h3>
+              <div class="text-[11px] text-slate-500">안심번호 0507-1234-${b.id.slice(-4)} 연결</div>
+            </div>
+            <button data-action="close-modal" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div id="chatLog" class="p-4 space-y-2.5 overflow-y-auto max-h-80 bg-slate-50">
+            ${b.messages.length === 0 ? `<div class="text-center text-xs text-slate-400 py-6">대화를 시작해 보세요.</div>` : b.messages.map(m => `
+              <div class="flex ${m.sender === mySender ? 'justify-end' : 'justify-start'}">
+                <div class="max-w-[80%] px-3 py-2 rounded-2xl text-xs ${m.sender === mySender ? 'bg-teal-600 text-white' : 'bg-white border border-slate-200 text-slate-800'}">
+                  <div>${esc(m.text)}</div>
+                  <div class="text-[10px] opacity-70 mt-0.5 text-right">${esc(m.time)}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <form id="chatForm" class="p-3 border-t border-slate-200 flex gap-2">
+            <input name="text" required placeholder="메시지를 입력하세요..." class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <button class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">전송</button>
+          </form>
+        `);
+        document.getElementById('chatForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const txt = new FormData(e.target).get('text').trim();
+          if (!txt) return;
+          const now = new Date();
+          b.messages.push({ sender: mySender, text: txt, time: `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}` });
+          saveState();
+          openChatModal(bookingId);
+        });
+      }
+
+      function openCompleteModal(bookingId) {
+        const b = state.bookings.find(x => x.id === bookingId);
+        if (!b) return;
+        openModal(`
+          <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <h3 class="font-bold text-base">동행 완료 · 추가비용 정산</h3>
+            <button data-action="close-modal" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <form id="completeForm" class="p-5 space-y-3 text-xs">
+            <div class="text-slate-600">진료 대기 연장이나 택시비 등 추가 발생 비용이 있다면 함께 정산합니다.</div>
+            <label class="block font-semibold text-slate-700">추가 비용 (원)
+              <input type="number" name="extraPrice" min="0" step="1000" value="0" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </label>
+            <label class="block font-semibold text-slate-700">추가 사유 (선택)
+              <input name="extraReason" placeholder="예: 진료 30분 연장" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </label>
+            <button class="w-full py-3 rounded-xl bg-blue-600 text-white text-sm font-bold">완료 처리 및 수익 적립</button>
+          </form>
+        `);
+        document.getElementById('completeForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const extra = Number(fd.get('extraPrice') || 0);
+          b.extraPrice = extra;
+          b.extraReason = fd.get('extraReason') || '';
+          b.totalPrice = Math.max(0, b.basePrice - b.discount + extra);
+          b.stepIndex = 3;
+          b.status = '완료';
+          const mgr = state.managers.find(m => m.id === b.managerId);
+          if (mgr) {
+            const payout = calcManagerNet(b.basePrice + extra, mgr.grade);
+            mgr.walletBalance += payout.net;
+            mgr.completedCount += 1;
+          }
+          closeModal();
+          render();
+          toast('동행이 완료되었으며 매니저 수익금과 관리자 정산에 반영되었습니다.', 'success');
+        });
+      }
+
+      /* =========================
+         GLOBAL EVENT DELEGATION
+      ========================= */
+      document.addEventListener('click', (e) => {
+        const roleBtn = e.target.closest('.role-tab');
+        if (roleBtn) { state.role = roleBtn.dataset.role; render(); return; }
+
+        const gtab = e.target.closest('[data-gtab]');
+        if (gtab) { state.guardianTab = gtab.dataset.gtab; render(); return; }
+
+        const mtab = e.target.closest('[data-mtab]');
+        if (mtab) { state.managerTab = mtab.dataset.mtab; render(); return; }
+
+        const atab = e.target.closest('[data-atab]');
+        if (atab) { state.adminTab = atab.dataset.atab; render(); return; }
+
+        const act = e.target.closest('[data-action]');
+        if (!act) return;
+        const action = act.dataset.action;
+        const id = act.dataset.id;
+
+        if (action === 'close-modal') return closeModal();
+        if (action === 'open-booking-modal') return openBookingModal(act.dataset.type || '동행');
+        if (action === 'open-chat') return openChatModal(id);
+
+        if (action === 'open-sos') {
+          const target = state.bookings.find(b => b.guardianId === 'u-1' && b.status === '진행중') || state.bookings[0];
+          if (!target) return;
+          target.alert = { type: 'SOS', message: '보호자 긴급 도움 요청 — 즉시 확인 필요', resolved: false };
+          render();
+          toast('긴급 SOS가 관리자 관제 화면에 즉시 전송되었습니다!', 'danger');
+          return;
+        }
+
+        if (action === 'open-booking-detail') {
+          const b = state.bookings.find(x => x.id === id);
+          if (!b) return;
+          openModal(`
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="font-bold text-base">${esc(b.id)} 상세 내역</h3>
+              <button data-action="close-modal" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 space-y-2.5 text-xs">
+              <div class="flex justify-between"><span class="text-slate-500">상태</span>${statusPill(b.status)}</div>
+              <div class="flex justify-between"><span class="text-slate-500">일시</span><span class="font-semibold">${esc(b.date)} ${esc(b.time)} (${b.hours}시간)</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">병원</span><span class="font-semibold">${esc(b.hospital)}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">출발지</span><span class="font-semibold">${esc(b.pickup)}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">환자</span><span class="font-semibold">${esc(b.patientName)}</span></div>
+              <div class="bg-slate-50 rounded-xl p-3 text-slate-700">${esc(b.patientNote)}</div>
+              ${b.medicalMemo ? `<div class="bg-teal-50 rounded-xl p-3 text-teal-900"><b>진료 메모:</b> ${esc(b.medicalMemo)}</div>` : ''}
+              <div class="border-t border-slate-200 pt-2.5 space-y-1">
+                <div class="flex justify-between"><span>기본+옵션</span><span>${won(b.basePrice)}</span></div>
+                <div class="flex justify-between"><span>쿠폰 할인</span><span>-${won(b.discount)}</span></div>
+                <div class="flex justify-between"><span>추가 비용</span><span>+${won(b.extraPrice)}</span></div>
+                <div class="flex justify-between font-bold text-sm pt-1"><span>최종 결제액</span><span>${won(b.totalPrice)}</span></div>
+              </div>
+            </div>
+          `);
+          return;
+        }
+
+        if (action === 'open-manager-detail') {
+          const m = state.managers.find(x => x.id === id);
+          if (!m) return;
+          openModal(`
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="font-bold text-base">${esc(m.name)} 매니저</h3>
+              <button data-action="close-modal" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 space-y-3 text-xs">
+              <div class="flex items-center gap-2"><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold">${esc(m.grade)}</span><span>★ ${m.rating} (${m.completedCount}건 완료)</span></div>
+              <div class="text-slate-600 leading-relaxed">${esc(m.intro)}</div>
+              <div class="bg-slate-50 rounded-xl p-3 space-y-1">
+                <div><b>자격:</b> ${esc(m.license)}</div>
+                <div><b>활동 지역:</b> ${esc(m.area)}</div>
+              </div>
+              <button data-action="open-booking-modal" data-type="동행" class="w-full py-2.5 rounded-xl bg-teal-600 text-white font-bold">이 지역 동행 예약하기</button>
+            </div>
+          `);
+          return;
+        }
+
+        if (action === 'cancel-booking') {
+          const b = state.bookings.find(x => x.id === id);
+          if (!b) return;
+          const r = calcRefund(b);
+          openModal(`
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="font-bold text-base">예약 취소 · 환불 확인</h3>
+              <button data-action="close-modal" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 space-y-3 text-xs">
+              <div class="bg-rose-50 border border-rose-200 rounded-xl p-3 text-rose-900 space-y-1">
+                <div class="font-bold">${esc(r.label)}</div>
+                <div>결제 금액: ${won(b.totalPrice)} → <b>예상 환불액: ${won(r.amount)}</b></div>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button data-action="close-modal" class="py-2.5 rounded-xl bg-slate-100 font-bold">유지하기</button>
+                <button data-action="confirm-cancel" data-id="${b.id}" class="py-2.5 rounded-xl bg-rose-600 text-white font-bold">취소 확정</button>
+              </div>
+            </div>
+          `);
+          return;
+        }
+
+        if (action === 'confirm-cancel') {
+          const b = state.bookings.find(x => x.id === id);
+          if (!b) return;
+          const r = calcRefund(b);
+          b.status = '취소';
+          b.refundAmount = r.amount;
+          closeModal();
+          render();
+          toast(`취소 완료! ${won(r.amount)} 환불 처리되었습니다.`, 'warn');
+          return;
+        }
+
+        if (action === 'open-review') {
+          openModal(`
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="font-bold text-base">만족도 평가 · 리뷰 작성</h3>
+              <button data-action="close-modal" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="reviewForm" class="p-5 space-y-3 text-xs">
+              <label class="block font-semibold">별점
+                <select name="rating" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+                  <option value="5">★★★★★ (5점 - 매우 만족)</option>
+                  <option value="4">★★★★ (4점 - 만족)</option>
+                  <option value="3">★★★ (3점 - 보통)</option>
+                </select>
+              </label>
+              <label class="block font-semibold">후기
+                <textarea required name="text" rows="3" placeholder="동행이 어땠는지 남겨주세요." class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"></textarea>
+              </label>
+              <button class="w-full py-2.5 rounded-xl bg-amber-500 text-white font-bold">리뷰 등록</button>
+            </form>
+          `);
+          document.getElementById('reviewForm').addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            const fd = new FormData(ev.target);
+            const b = state.bookings.find(x => x.id === id);
+            if (b) { b.reviewed = true; b.rating = Number(fd.get('rating')); b.reviewText = fd.get('text'); }
+            closeModal();
+            render();
+            toast('리뷰가 등록되었습니다. 감사합니다!', 'success');
+          });
+          return;
+        }
+
+        if (action === 'toggle-like') {
+          const p = state.community.find(x => x.id === id);
+          if (p) { p.liked = !p.liked; p.likes += p.liked ? 1 : -1; render(); }
+          return;
+        }
+
+        if (action === 'open-post-modal') {
+          openModal(`
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="font-bold text-base">커뮤니티 글쓰기</h3>
+              <button data-action="close-modal" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="postForm" class="p-5 space-y-3 text-xs">
+              <select name="category" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+                <option value="동행후기">동행후기</option>
+                <option value="질문">질문</option>
+                <option value="병원팁">병원팁</option>
+              </select>
+              <input required name="title" placeholder="제목" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+              <textarea required name="content" rows="4" placeholder="내용을 입력하세요." class="w-full px-3 py-2 rounded-xl border border-slate-300"></textarea>
+              <button class="w-full py-2.5 rounded-xl bg-teal-600 text-white font-bold">등록하기</button>
+            </form>
+          `);
+          document.getElementById('postForm').addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            const fd = new FormData(ev.target);
+            const now = new Date();
+            state.community.unshift({
+              id: 'cm-' + Date.now(),
+              category: fd.get('category'),
+              author: state.currentGuardian.name,
+              title: fd.get('title'),
+              content: fd.get('content'),
+              likes: 0, liked: false,
+              date: `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`,
+              comments: []
+            });
+            closeModal(); render(); toast('게시글이 등록되었습니다.', 'success');
+          });
+          return;
+        }
+
+        if (action === 'open-add-patient') {
+          openModal(`
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="font-bold text-base">환자 정보 추가</h3>
+              <button data-action="close-modal" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="patientForm" class="p-5 space-y-3 text-xs">
+              <div class="grid grid-cols-2 gap-2">
+                <input required name="name" placeholder="성함" class="px-3 py-2 rounded-xl border border-slate-300" />
+                <input required type="number" name="age" placeholder="연세" class="px-3 py-2 rounded-xl border border-slate-300" />
+              </div>
+              <input required name="relation" placeholder="관계 (예: 장모님)" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+              <input required name="address" placeholder="주소" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+              <textarea name="note" rows="2" placeholder="특이사항 (거동·복용약 등)" class="w-full px-3 py-2 rounded-xl border border-slate-300"></textarea>
+              <button class="w-full py-2.5 rounded-xl bg-teal-600 text-white font-bold">저장</button>
+            </form>
+          `);
+          document.getElementById('patientForm').addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            const fd = new FormData(ev.target);
+            state.currentGuardian.patients.push({
+              id: 'p-' + Date.now(),
+              name: fd.get('name'),
+              age: Number(fd.get('age')),
+              relation: fd.get('relation'),
+              address: fd.get('address'),
+              note: fd.get('note') || '특이사항 없음'
+            });
+            closeModal(); render(); toast('환자 정보가 추가되었습니다.', 'success');
+          });
+          return;
+        }
+
+        if (action === 'toggle-mgr-active') {
+          const mgr = getCurrentManager();
+          mgr.active = !mgr.active;
+          render();
+          toast(mgr.active ? '활동 ON 상태로 전환되었습니다.' : '휴식 중으로 전환되었습니다.');
+          return;
+        }
+
+        if (action === 'accept-job') {
+          const b = state.bookings.find(x => x.id === id);
+          const mgr = getCurrentManager();
+          if (b && mgr) {
+            b.status = '배정완료';
+            b.managerId = mgr.id;
+            b.managerName = mgr.name;
+            b.stepIndex = 0;
+            state.managerTab = 'active';
+            render();
+            toast(`${b.id} 건을 수락했습니다! 진행 탭으로 이동합니다.`, 'success');
+          }
+          return;
+        }
+
+        if (action === 'advance-step') {
+          const b = state.bookings.find(x => x.id === id);
+          if (!b) return;
+          if (b.stepIndex === 2) return openCompleteModal(b.id);
+          b.stepIndex += 1;
+          b.status = '진행중';
+          render();
+          toast('진행 단계가 업데이트되었습니다. 보호자 화면에도 즉시 반영됩니다.', 'success');
+          return;
+        }
+
+        if (action === 'open-memo') {
+          const b = state.bookings.find(x => x.id === id);
+          if (!b) return;
+          openModal(`
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="font-bold text-base">진료 특이사항 기록</h3>
+              <button data-action="close-modal" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="memoForm" class="p-5 space-y-3 text-xs">
+              <textarea required name="memo" rows="4" class="w-full px-3 py-2 rounded-xl border border-slate-300">${esc(b.medicalMemo)}</textarea>
+              <button class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold">보호자에게 공유</button>
+            </form>
+          `);
+          document.getElementById('memoForm').addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            b.medicalMemo = new FormData(ev.target).get('memo');
+            closeModal(); render(); toast('진료 메모가 보호자 앱에 즉시 공유되었습니다.', 'success');
+          });
+          return;
+        }
+
+        if (action === 'report-return-error') {
+          const b = state.bookings.find(x => x.id === id);
+          if (!b) return;
+          b.alert = { type: '귀가오류', message: '귀가 경로·인계 지연 신고 접수됨', resolved: false };
+          render();
+          toast('귀가 오류 신고가 관리자 관제에 경보로 등록되었습니다.', 'danger');
+          return;
+        }
+
+        if (action === 'request-payout') {
+          const mgr = getCurrentManager();
+          if (mgr.walletBalance <= 0) return toast('출금 가능한 수익금이 없습니다.', 'warn');
+          const amt = mgr.walletBalance;
+          const now = new Date();
+          state.payouts.unshift({
+            id: 'po-' + Date.now(),
+            managerId: mgr.id,
+            managerName: mgr.name,
+            amount: amt,
+            status: '출금신청',
+            date: `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`
+          });
+          mgr.walletBalance = 0;
+          render();
+          toast(`${won(amt)} 출금 신청이 접수되었습니다.`, 'success');
+          return;
+        }
+
+        if (action === 'resolve-alert') {
+          const b = state.bookings.find(x => x.id === id);
+          if (b && b.alert) { b.alert.resolved = true; render(); toast('긴급 알림을 조치 완료 처리했습니다.', 'success'); }
+          return;
+        }
+
+        if (action === 'admin-force-cancel') {
+          const b = state.bookings.find(x => x.id === id);
+          if (b) { b.status = '취소'; b.refundAmount = b.totalPrice; render(); toast(`${b.id} 수동 취소 및 전액 환불 처리 완료`, 'warn'); }
+          return;
+        }
+
+        if (action === 'approve-manager') {
+          const m = state.managers.find(x => x.id === id);
+          if (m) { m.approved = true; m.active = true; render(); toast(`${m.name} 매니저 승인이 완료되었습니다.`, 'success'); }
+          return;
+        }
+
+        if (action === 'issue-coupon') {
+          state.coupons.push({ id: 'c-' + Date.now(), title: '관리자 특별 4,000원 쿠폰', amount: 4000, minAmount: 20000, used: false });
+          render();
+          toast('보호자 쿠폰함에 4,000원 쿠폰이 지급되었습니다.', 'success');
+          return;
+        }
+
+        if (action === 'save-rates') {
+          document.querySelectorAll('[data-rate-grade]').forEach(inp => {
+            state.settings.commissionRates[inp.dataset.rateGrade] = Math.max(0, Math.min(50, Number(inp.value || 0)));
+          });
+          document.querySelectorAll('[data-bonus-grade]').forEach(inp => {
+            state.settings.incentiveBonuses[inp.dataset.bonusGrade] = Math.max(0, Number(inp.value || 0));
+          });
+          render();
+          toast('수수료율·인센티브가 저장되어 매니저 앱에 즉시 반영되었습니다.', 'success');
+          return;
+        }
+      });
+
+      document.addEventListener('change', (e) => {
+        const sel = e.target.closest('[data-action="change-grade"]');
+        if (sel) {
+          const m = state.managers.find(x => x.id === sel.dataset.id);
+          if (m) { m.grade = sel.value; render(); toast(`${m.name} 매니저 등급이 ${sel.value}(으)로 변경되었습니다.`, 'success'); }
+        }
+      });
+
+      document.getElementById('btnResetData').addEventListener('click', () => {
+        state = createInitialState();
+        saveState();
+        render();
+        toast('초기 샘플 데이터로 되돌렸습니다.');
+      });
+
+
+      /* =========================
+         SUPABASE REAL-TIME SYNC ADAPTER
+      ========================= */
+      const DB_CFG_KEY = 'protector_supabase_cfg_v1';
+      let sbClient = null;
+      let sbChannel = null;
+      let sbConnected = false;
+      let isRemoteApplying = false;
+      let syncTimer = null;
+
+      function loadDbCfg() {
+        try {
+          return JSON.parse(localStorage.getItem(DB_CFG_KEY) || '{}');
+        } catch (e) { return {}; }
+      }
+
+      function saveDbCfg(cfg) {
+        try {
+          localStorage.setItem(DB_CFG_KEY, JSON.stringify(cfg));
+        } catch (e) {}
+      }
+
+      function updateDbBadge() {
+        const dot = document.getElementById('dbStatusDot');
+        const label = document.getElementById('dbStatusLabel');
+        if (!dot || !label) return;
+        if (sbConnected) {
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          label.textContent = '실시간 DB';
+        } else {
+          dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+          label.textContent = '로컬 모드';
+        }
+      }
+
+      async function pushStateToSupabase() {
+        if (!sbClient || !sbConnected || isRemoteApplying) return;
+        try {
+          await sbClient
+            .from('protector_app_state')
+            .upsert({ id: 'shared_workspace', payload: state, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+        } catch (e) {
+          console.warn('Supabase sync push error:', e);
+        }
+      }
+
+      function scheduleRemotePush() {
+        if (!sbConnected || isRemoteApplying) return;
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(pushStateToSupabase, 350);
+      }
+
+      // Wrap saveState so every local mutation syncs to Supabase when connected
+      const _origSaveState = saveState;
+      saveState = function () {
+        _origSaveState();
+        scheduleRemotePush();
+      };
+
+      async function connectSupabase(url, anonKey, silent = false) {
+        if (!window.supabase || !url || !anonKey) {
+          sbConnected = false;
+          updateDbBadge();
+          if (!silent) toast('Supabase Project URL과 anon public key를 모두 입력해 주세요.', 'warn');
+          return false;
+        }
+        try {
+          const client = window.supabase.createClient(url.trim(), anonKey.trim());
+          const { data, error } = await client
+            .from('protector_app_state')
+            .select('payload')
+            .eq('id', 'shared_workspace')
+            .maybeSingle();
+
+          if (error) {
+            throw error;
+          }
+
+          sbClient = client;
+          sbConnected = true;
+          updateDbBadge();
+
+          if (data && data.payload && data.payload.bookings) {
+            isRemoteApplying = true;
+            state = data.payload;
+            _origSaveState();
+            render();
+            isRemoteApplying = false;
+          } else {
+            await pushStateToSupabase();
+          }
+
+          if (sbChannel) {
+            try { await sbClient.removeChannel(sbChannel); } catch (e) {}
+          }
+          sbChannel = sbClient
+            .channel('protector_live_sync')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'protector_app_state', filter: 'id=eq.shared_workspace' }, (payload) => {
+              const incoming = payload && payload.new && payload.new.payload;
+              if (incoming && incoming.bookings) {
+                isRemoteApplying = true;
+                const keepRole = state.role;
+                const keepG = state.guardianTab;
+                const keepM = state.managerTab;
+                const keepA = state.adminTab;
+                state = incoming;
+                state.role = keepRole;
+                state.guardianTab = keepG;
+                state.managerTab = keepM;
+                state.adminTab = keepA;
+                _origSaveState();
+                render();
+                isRemoteApplying = false;
+              }
+            })
+            .subscribe();
+
+          if (!silent) toast('Supabase 실시간 DB에 연결되었습니다!', 'success');
+          return true;
+        } catch (err) {
+          sbConnected = false;
+          updateDbBadge();
+          if (!silent) toast('연결 실패: schema.sql 실행 여부와 URL/anon key를 확인해 주세요.', 'danger');
+          return false;
+        }
+      }
+
+      function openDbConfigModal() {
+        const cfg = loadDbCfg();
+        openModal(`
+          <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 class="font-bold text-base">Supabase 실시간 DB 연결</h3>
+              <div class="text-[11px] text-slate-500 mt-0.5">연결하면 여러 휴대폰·PC가 같은 예약 데이터를 실시간으로 공유합니다.</div>
+            </div>
+            <button data-action="close-modal" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <form id="dbConfigForm" class="p-5 space-y-3 text-xs">
+            <div class="rounded-xl p-3 border ${sbConnected ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-slate-50 border-slate-200 text-slate-700'}">
+              <b>현재 상태:</b> ${sbConnected ? '실시간 DB 연결됨 (모든 변경 자동 동기화)' : '로컬 모드 (이 브라우저에만 저장됨)'}
+            </div>
+            <label class="block font-semibold text-slate-700">Project URL
+              <input name="url" value="${esc(cfg.url || '')}" placeholder="https://xxxxxxxx.supabase.co" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 font-mono" />
+            </label>
+            <label class="block font-semibold text-slate-700">anon public key (공개 키만 입력)
+              <textarea name="anonKey" rows="3" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-[11px]">${esc(cfg.anonKey || '')}</textarea>
+            </label>
+            <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-[11px] text-amber-900 leading-relaxed">
+              <b>보안 안내:</b> 비밀 키인 <code>service_role</code> 키는 절대 입력하지 마세요. 먼저 Supabase SQL Editor에서 동봉된 <code>schema.sql</code>을 한 번 실행해 두어야 합니다.
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button type="button" id="btnDbDisconnect" class="py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold hover:bg-slate-200">로컬 모드로 전환</button>
+              <button type="submit" class="py-2.5 rounded-xl bg-teal-600 text-white font-bold hover:bg-teal-700">저장 및 연결 테스트</button>
+            </div>
+          </form>
+        `);
+
+        document.getElementById('dbConfigForm').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const url = (fd.get('url') || '').trim();
+          const anonKey = (fd.get('anonKey') || '').trim();
+          saveDbCfg({ url, anonKey });
+          const ok = await connectSupabase(url, anonKey, false);
+          if (ok) closeModal();
+        });
+
+        document.getElementById('btnDbDisconnect').addEventListener('click', () => {
+          sbConnected = false;
+          sbClient = null;
+          saveDbCfg({});
+          updateDbBadge();
+          closeModal();
+          toast('로컬 모드로 전환되었습니다.');
+        });
+      }
+
+      document.getElementById('btnDbConfig').addEventListener('click', openDbConfigModal);
+
+      render();
+      updateDbBadge();
+      const savedCfg = loadDbCfg();
+      if (savedCfg.url && savedCfg.anonKey) {
+        connectSupabase(savedCfg.url, savedCfg.anonKey, true);
+      }
+    })();
+  </script>
+</body>
+</html>
