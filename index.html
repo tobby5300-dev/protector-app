@@ -2027,8 +2027,10 @@
 document.addEventListener('click', async (e)=>{
   if(!e.target.closest('#btnShare')) return;
   const url=location.href;
-  if(navigator.share){ try{ await navigator.share({title:'Protector', url}); }catch(_){} }
-  else { try{ await navigator.clipboard.writeText(url); alert('링크가 복사됐어요: '+url); }catch(_){ prompt('링크를 복사하세요', url); } }
+  let done=false;
+  if(navigator.share){ try{ await navigator.share({title:'Protector', url}); done=true; }catch(_){} }
+  if(!done){ try{ await navigator.clipboard.writeText(url); alert('링크가 복사됐어요: '+url); done=true; }catch(_){} }
+  if(!done){ const t=document.createElement('textarea'); t.value=url; document.body.appendChild(t); t.select(); try{document.execCommand('copy'); alert('링크가 복사됐어요: '+url);}catch(_){ prompt('링크를 복사하세요', url); } t.remove(); }
 });
 </script>
 </body>
