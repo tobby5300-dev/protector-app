@@ -121,6 +121,7 @@
       </nav>
 
       <div class="flex items-center gap-2">
+        <button id="btnShare" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition whitespace-nowrap">공유하기</button>
         <button id="btnDbConfig" title="Supabase 실시간 DB 연결 설정" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap">
           <span id="dbStatusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
           <i data-lucide="database" class="w-3.5 h-3.5"></i>
@@ -2022,5 +2023,13 @@
       }
     })();
   </script>
+<script>
+document.addEventListener('click', async (e)=>{
+  if(e.target.id!=='btnShare') return;
+  const url=location.href;
+  if(navigator.share){ try{ await navigator.share({title:'Protector', url}); }catch(_){} }
+  else { try{ await navigator.clipboard.writeText(url); alert('링크가 복사됐어요: '+url); }catch(_){ prompt('링크를 복사하세요', url); } }
+});
+</script>
 </body>
 </html>
