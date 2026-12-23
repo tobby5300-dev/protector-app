@@ -63,7 +63,7 @@ def sanitize(u):
 def seed():
     seeds = [
         {"id":1,"role":"guardian","portal":"guardian","name":"홍길동","phone":"010-1234-1234","email":"hong@protector.kr","guardian_name":"성춘향","guardian_phone":"010-5678-1234","invite_code":"GD-1234","marketing":0,"account_type":"self","status":"active"},
-        {"id":2,"role":"manager","portal":"manager","name":"김매니저","phone":"010-2222-3333","email":"manager@protector.kr","status":"active","verified":True,"verified_at":"2026-12-01","rating":4.9,"career_years":5},
+        {"id":2,"role":"manager","portal":"manager","name":"윤지영","phone":"010-2222-3333","email":"manager@protector.kr","status":"active","verified":True,"verified_at":"2026-12-01","rating":4.9,"career_years":5},
     ]
     for s in seeds:
         if not db.get("users", s["id"]):
@@ -74,18 +74,31 @@ def seed():
         a["password"] = hash_pw(admin_pw); db.put("users", 999, a)
     elif db.get("users", 999):
         db.delete("users", 999)
+    seed_demo()
 
 def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 def quote(distance_km=0, care_hours=3, wheelchair="없음"):
-    base = 30000; time_fee = int(care_hours)*8000
-    dist_fee = max(0, round((float(distance_km)-3))*1000) if float(distance_km)>3 else 0
-    extra = 5000 if wheelchair not in ("없음","",None) else 0
-    total = base+time_fee+dist_fee+extra
-    return {"base":base,"time_fee":time_fee,"distance_fee":dist_fee,"extra_fee":extra,"discount":0,"total":total,
-            "refund_policy":[{"hours_before":24,"refund_rate":1.0},{"hours_before":12,"refund_rate":0.5},{"hours_before":0,"refund_rate":0}],
-            "demo":True,"demo_notice":DEMO_NOTICE}
+    try: dist=float(distance_km)
+    except Exception: dist=0
+    try: hours=float(care_hours)
+    except Exception: hours=3
+    base=30000; extra_hours=max(0.0,hours-3); time_fee=int(extra_hours*10000)
+    dist_fee=int(max(10000, round(dist)*1000)) if dist>0 else 0
+    wheelchair_fee=5000 if wheelchair not in ("없음","",None) else 0
+    total=base+time_fee+dist_fee+wheelchair_fee
+    lines=[{"key":"base_fare","label":"기본료","amount":base,"detail":"3시간 포함"},
+           {"key":"time_fee","label":"시간 요금","amount":time_fee,"detail":f"{extra_hours:g}시간 × 10,000원"},
+           {"key":"distance_fee","label":"거리 요금","amount":dist_fee,"detail":f"{dist:g}km × 1,000원(최소 10,000원)"},
+           {"key":"extra_fee","label":"추가 요금","amount":wheelchair_fee,"detail":"휠체어" if wheelchair_fee else "해당 없음"}]
+    return {"amount":total,"total":total,"subtotal":total,"base":base,"base_fare":base,"time_fee":time_fee,
+            "distance_fee":dist_fee,"extra_fee":wheelchair_fee,"wheelchair_fee":wheelchair_fee,"discount":0,
+            "distance_km":dist,"hours":hours,"extra_hours":extra_hours,"hourly_rate":10000,"min_hours":3.0,
+            "per_km":1000,"coupon":None,"lines":lines,"is_demo":True,"demo":True,
+            "breakdown":f"기본료 {base:,}원 + 시간 요금 {time_fee:,}원 + 거리 요금 {dist_fee:,}원",
+            "demo_notice":"체험용 모의 결제 — 실제 카드사 청구는 없습니다.",
+            "refund_policy":[{"hours_before":24,"refund_rate":1.0},{"hours_before":12,"refund_rate":0.5},{"hours_before":0,"refund_rate":0}]}
 
 def refund_rate(booking):
     try:
@@ -94,6 +107,261 @@ def refund_rate(booking):
     except Exception:
         hours = 999
     return 1.0 if hours>=24 else (0.5 if hours>=12 else 0.0)
+
+# ---------- response shapes (matched to frontend JS / original deployment) ----------
+DEMO_FEATURES = {
+ "accounts":{"demo":True,"label":"체험용 계정 · 데모 비밀번호 1234"},
+ "alimtalk":{"demo":True,"label":"체험용 · 알림톡 발송 내역만 기록 (실제 카카오톡 미발송)","simulated":True},
+ "credential":{"demo":True,"label":"체험용 · 자격 확인 상태는 관리자 수기 확인값"},
+ "identity_verification":{"demo":True,"label":"체험용 · 모의 본인인증 (실제 SMS 미발송)"},
+ "insurance":{"demo":True,"label":"체험용 · 보험 가입 상태는 관리자 수기 확인값"},
+ "location":{"demo":True,"label":"체험용 · 위치 시뮬레이션 (실제 GPS 아님)"},
+ "payment":{"demo":True,"label":"체험용 · 모의 결제 (카드사 청구 없음)"},
+ "share_link":{"demo":True,"label":"체험용 · 공유 링크는 링크를 아는 사람이면 누구나 열람"},
+ "sos":{"demo":True,"external_dispatch":False,"label":"체험용 · SOS는 수신자 앱 알림만 기록 (119 자동 신고 없음)"},
+ "storage":{"demo":True,"label":"체험용 · 서버 DB에만 저장"}}
+DEMO_OBJ = {"badge_text":"체험용","demo_mode":True,"demo_notice":DEMO_NOTICE,"features":DEMO_FEATURES}
+STATUS_LABEL = {"received":"접수","requested":"접수","matched":"도우미 확정","accepted":"도우미 확정",
+ "in_progress":"동행 중","active":"동행 중","completed":"완료","cancelled":"취소","canceled":"취소","pending":"승인대기"}
+
+def manager_profile(u):
+    if not u: return None
+    p = u.get("profile") or {}
+    base = {"id":u["id"],"name":u.get("name","매니저"),"activity_name":p.get("activity_name",f"{u.get('name','매니저')} 매니저"),
+     "approved":p.get("approved",u.get("status")=="active"),"career_years":p.get("career_years",u.get("career_years",3)),
+     "careers":p.get("careers",[{"title":"온정케어","start":"2021-01","end":None,"current":True}]),
+     "certs":p.get("certs",["간병인 교육 이수","응급처치 자격"]),
+     "credential_checked_at":p.get("credential_checked_at","2026-12-18"),"credential_is_demo":True,
+     "credential_label":p.get("credential_label","확인됨"),"credential_note":None,
+     "credential_status":p.get("credential_status","verified"),
+     "educations":p.get("educations",[{"school":"서울사이버대학교","major":"케어복지학과","start":"2015-03","end":"2019-02"}]),
+     "grade":p.get("grade","베스트"),"insurance_checked_at":p.get("insurance_checked_at","2026-12-18"),
+     "insurance_company":p.get("insurance_company","삼성화재 간병인배상(체험용)"),"insurance_is_demo":True,
+     "insurance_label":p.get("insurance_label","체험용·가입 확인됨"),"insurance_status":p.get("insurance_status","verified"),
+     "intro":p.get("intro","온정과 전문성으로 여러분의 소중한 가족을 모시겠습니다."),"penalty":p.get("penalty",0),
+     "phone":p.get("phone_masked","010-3333-****"),"photo":None,"rating":p.get("rating",u.get("rating",4.8)),
+     "region":p.get("region","서울 관악구"),"review_count":p.get("review_count",41),
+     "title":p.get("title","온정케어 · 간병인")}
+    return base
+
+def public_user(u):
+    if not u: return None
+    out = sanitize(u)
+    out.setdefault("account_type", "manager" if u.get("role")=="manager" else "self")
+    out.setdefault("guardian_name", None); out.setdefault("guardian_phone", None)
+    out.setdefault("invite_code", None); out.setdefault("marketing", 0); out.setdefault("email","")
+    out["demo_mode"] = True; out["demo_notice"] = DEMO_NOTICE
+    out["status_label"] = {"active":"정상","pending":"승인대기","withdrawn":"탈퇴","suspended":"정지"}.get(u.get("status"),"정상")
+    out["type_label"] = {"center":"센터","guardian":"보호자","self":"본인","manager":"매니저"}.get(out.get("account_type"),"보호자")
+    out["linked_to"] = "-"
+    if u.get("role")=="manager":
+        prof = manager_profile(u); out["profile"] = prof
+        for k in ("activity_name","approved","grade","rating","region","credential_status","credential_label",
+                  "credential_checked_at","insurance_status","insurance_label","insurance_checked_at","penalty"):
+            out[k] = prof.get(k)
+    return out
+
+def enrich_patient(p):
+    if not p: return None
+    out = dict(p)
+    out.setdefault("code", f"PT-{1000+int(p.get('id',1))}")
+    out.setdefault("address","서울특별시 관악구 봉천동 1234-12")
+    out.setdefault("lat",37.4784); out.setdefault("lng",126.9516)
+    out.setdefault("phone","010-1234-5678"); out.setdefault("created_at",now())
+    return out
+
+def enrich_booking(b):
+    if not b: return None
+    out = dict(b)
+    gid = out.get("guardian_id"); mid = out.get("manager_id"); pid = out.get("patient_id")
+    g = db.get("users",gid) if gid else None
+    m = db.get("users",mid) if mid else None
+    pat = db.get("patients",pid) if pid else None
+    today = datetime.now().date()
+    try: dday = (datetime.fromisoformat(out.get("booking_date","")).date()-today).days
+    except Exception: dday = 0
+    amt = int(out.get("amount") or out.get("total") or 40000)
+    defaults = {"applicant_count":0,"arrive_at":None,"cancel_reason":None,"cancel_tier":None,"canceled_by":None,
+     "card_id":None,"care_hours":3,"checkin":None,"checkin_at":None,"checkin_code":"2468","checkin_method":None,
+     "clinical_note":None,"code":f"WD-2026{int(out.get('id',1)):04d}","compensation_amount":0,"compensation_type":None,
+     "coupon_id":None,"created_at":now(),"d_day":dday,"depart_time":"13:00","discount":0,"distance_km":7.1,
+     "ended_at":None,"exam_end_at":None,"exam_start_at":None,"extra_amount":0,"final_amount":0,"form_type":"walk",
+     "from_addr":"서울특별시 관악구 봉천동 1234-12","has_checkin":False,"has_report":False,"has_review":False,
+     "home_addr":"서울특별시 관악구 봉천동 1234-12","kind":"walk","manager_lat":None,"manager_late_minutes":0,
+     "manager_lng":None,"manager_loc_at":None,"manager_loc_source":None,"patient_name":"성춘향","pay_method":"롯데카드",
+     "payment_status":"paid","pickup_at":None,"preferred_manager":None,"preferred_manager_id":None,"quote":None,
+     "quote_json":None,"refund":{"amount":0,"rate":0,"tier":None},"refund_amount":0,"refund_rate":0,
+     "replacement_needed":0,"request_note":"-","return_at":None,"service":"walk","started_at":None,
+     "status":"received","to_addr":"서울 서초구 반포대로 222 서울성모병원","treat_time":"14:00","wheelchair":"없음",
+     "version":1}
+    for k,v in defaults.items(): out.setdefault(k,v)
+    out["d_day"] = dday; out["amount"] = amt; out["total"] = amt
+    out["status_label"] = STATUS_LABEL.get(out.get("status"), out.get("status",""))
+    out["guardian"] = {"account_type":(g or {}).get("account_type","self"),"id":gid,
+                       "name":(g or {}).get("name","홍길동"),"phone":(g or {}).get("phone","010-1234-1234")} if gid else None
+    out["manager"] = manager_profile(m) if m else None
+    out["patient"] = enrich_patient(pat) if pat else {"id":pid or 1,"name":out.get("patient_name","성춘향"),
+        "address":out.get("from_addr"),"code":"PT-1001","guardian_id":gid,"lat":37.4784,"lng":126.9516,
+        "phone":"010-1234-5678","created_at":now()}
+    if out.get("checkin_at") and not out.get("checkin"):
+        out["checkin"] = {"at":out["checkin_at"],"is_demo":True,"method":out.get("checkin_method") or "code",
+                          "method_label":"현장 인증 코드","verified":True}
+        out["has_checkin"] = True
+    return out
+
+def enrich_gig(g):
+    if not g: return None
+    out = dict(g)
+    defaults = {"address":"서울특별시 관악구 봉천동 1234-12","applicant_count":0,"cancel_reason":None,
+     "care_scope":["식사 보조","이동 보조"],"care_scope_labels":["식사 보조","이동 보조"],"checkin_at":None,
+     "checkin_code":None,"checkin_method":None,"code":f"CG-2026{int(out.get('id',1)):04d}","created_at":now(),
+     "daily_rate":150000,"end_date":out.get("start_date",""),"end_time":"20:00","form_type":"care",
+     "has_checkin":False,"hospital":"서울성모병원","kind":"care","manager":None,"manager_id":None,"note":"-",
+     "patient_age":"70대","patient_gender":"여성","patient_name":"성춘향","place":"서울성모병원","precautions":"-",
+     "room":"501호","shift":"day","shift_end":"20:00","shift_label":"주간","shift_start":"08:00",
+     "start_date":"","start_time":"08:00","status":"received","ward":"5병동"}
+    for k,v in defaults.items(): out.setdefault(k,v)
+    out["status_label"] = STATUS_LABEL.get(out.get("status"), out.get("status",""))
+    gid = out.get("guardian_id"); guser = db.get("users",gid) if gid else None
+    out["guardian"] = {"id":gid,"name":(guser or {}).get("name","홍길동"),"phone":(guser or {}).get("phone","010-1234-1234")}
+    if out.get("manager_id"):
+        m = db.get("users",out["manager_id"]); out["manager"] = manager_profile(m) if m else None
+    return out
+
+def timeline(b):
+    b = b or {}
+    return [{"key":"depart","label":"출발","at":b.get("started_at"),"done":bool(b.get("started_at"))},
+            {"key":"arrive","label":"병원 도착","at":b.get("arrive_at"),"done":bool(b.get("arrive_at"))},
+            {"key":"exam_start","label":"진료 시작","at":b.get("exam_start_at"),"done":bool(b.get("exam_start_at"))},
+            {"key":"exam_end","label":"진료 완료","at":b.get("exam_end_at"),"done":bool(b.get("exam_end_at"))},
+            {"key":"return","label":"귀가 완료","at":b.get("return_at"),"done":bool(b.get("return_at"))}]
+
+def unread_counts(uid):
+    chats = [c for c in db.all("chats") if uid in c.get("participants",[])]
+    uc = sum(1 for msg in db.all("messages") if msg.get("chat_id") in [c["id"] for c in chats]
+             and msg.get("sender_id")!=uid and not msg.get("is_read"))
+    un = sum(1 for n in db.all("notifications") if n.get("user_id")==uid and not n.get("is_read") and not n.get("read"))
+    return uc, un
+
+def enrich_chat(c, uid):
+    out = dict(c)
+    others = [p for p in c.get("participants",[]) if p!=uid]
+    other = db.get("users",others[0]) if others and others[0] else None
+    msgs = sorted([m for m in db.all("messages") if m.get("chat_id")==c["id"]], key=lambda x:x.get("id",0))
+    b = db.get("bookings",c.get("booking_id")) if c.get("booking_id") else None
+    out["other"] = manager_profile(other) if other and other.get("role")=="manager" else (
+        {"id":other["id"],"name":other.get("name","상대"),"activity_name":other.get("name","상대")} if other else
+        {"id":0,"name":"protector 고객센터","activity_name":"protector 고객센터"})
+    out["booking"] = enrich_booking(b) if b else None
+    out["is_support"] = bool(c.get("is_support"))
+    out["in_progress"] = bool(b and b.get("status") in ("in_progress","matched","accepted"))
+    out["last_message"] = msgs[-1]["body"] if msgs else ""
+    out["last_at"] = msgs[-1]["created_at"] if msgs else c.get("created_at",now())
+    out["unread"] = sum(1 for m in msgs if m.get("sender_id")!=uid and not m.get("is_read"))
+    return out
+
+def sos_shape(s):
+    out = dict(s)
+    labels = {"sending":"전송 중","acknowledged":"수신 확인","failed":"전송 실패","cancelled":"취소됨","canceled":"취소됨","sent":"전송 중"}
+    st = out.get("status","sending")
+    if st=="sent": st="sending"
+    if st=="canceled": st="cancelled"
+    out["status"] = st; out["status_label"] = labels.get(st,st)
+    created = out.get("created_ts") or 0
+    import time as _t
+    left = max(0, 10-int(_t.time()-created)) if created else 0
+    out["can_cancel"] = st=="sending" and left>0
+    out["cancel_seconds_left"] = left
+    out.setdefault("retry_count",0); out.setdefault("fail_reason",None); out.setdefault("ack_at",None)
+    out.setdefault("dispatches",[
+        {"recipient_name":"보호자","recipient_role":"guardian","channel":"앱 알림(체험용)","phone_masked":"010-****-1234",
+         "status":"acknowledged" if st=="acknowledged" else st,"status_label":labels.get(st,st)},
+        {"recipient_name":"관리자 관제","recipient_role":"admin","channel":"앱 알림(체험용)","phone_masked":"",
+         "status":"acknowledged" if st=="acknowledged" else st,"status_label":labels.get(st,st)}])
+    out["demo"] = True; out["demo_notice"] = DEMO_NOTICE
+    return out
+
+
+def seed_demo():
+    """Rich demo data so every screen has the fields the frontend reads. Idempotent."""
+    from datetime import date, timedelta as _td
+    today = date.today()
+    def d(off): return (today+_td(days=off)).isoformat()
+    managers = [
+        (2,"윤지영","010-2222-3333","yoon@protector.kr",{"activity_name":"윤지영 매니저","career_years":4,"rating":4.3,"review_count":23,"region":"서울 강남구","grade":"프로","title":"더효도케어 · 요양보호사","certs":["요양보호사 1급","사회복지사 2급"],"intro":"부모님처럼 모시겠습니다."}),
+        (3,"김미희","010-3333-4444","kim@protector.kr",{"activity_name":"김미희 매니저","career_years":6,"rating":4.8,"review_count":41,"region":"서울 관악구"}),
+        (4,"박정호","010-4444-5555","parkjh@protector.kr",{"activity_name":"박정호 매니저","career_years":3,"rating":4.6,"review_count":18,"region":"서울 서초구","grade":"프로"}),
+        (5,"김수원","010-5555-6666","kimsw@protector.kr",{"activity_name":"김수원 매니저","career_years":2,"rating":4.1,"review_count":7,"region":"서울 송파구","grade":"일반","credential_status":"unverified","credential_label":"체험용·미확인","insurance_status":"unverified","insurance_label":"체험용·미확인"}),
+        (9,"박선영","010-8888-1212","park@protector.kr",{"activity_name":"박선영 매니저","career_years":1,"rating":0,"review_count":0,"region":"인천","grade":"일반","approved":False,"credential_status":"unverified","credential_label":"체험용·미확인","insurance_status":"unverified","insurance_label":"체험용·미확인"}),
+    ]
+    for uid,name,phone,email,prof in managers:
+        if not db.get("users",uid):
+            db.put("users",uid,{"id":uid,"role":"manager","portal":"manager","name":name,"phone":phone,"email":email,
+                "account_type":"manager","status":"pending" if uid==9 else "active","marketing":0,
+                "guardian_name":None,"guardian_phone":None,"invite_code":None,"profile":prof,
+                "password":hash_pw("1234"),"created_at":now()})
+    for uid,name,phone,email,atype,status in [
+            (7,"이제규","010-7777-6666","lee@protector.kr","guardian","active"),
+            (8,"두레간병센터","02-111-2222","dure@protector.kr","center","pending")]:
+        if not db.get("users",uid):
+            db.put("users",uid,{"id":uid,"role":"guardian","portal":"guardian","name":name,"phone":phone,"email":email,
+                "account_type":atype,"status":status,"marketing":0,"guardian_name":None,"guardian_phone":None,
+                "invite_code":None,"password":hash_pw("1234"),"created_at":now()})
+    if not db.all("patients"):
+        for pat in [
+            {"id":1,"guardian_id":1,"name":"성춘향","code":"PT-1001","address":"서울특별시 관악구 봉천동 1234-12","phone":"010-1234-5678","lat":37.4784,"lng":126.9516,"created_at":now()},
+            {"id":2,"guardian_id":1,"name":"홍판서","code":"PT-1002","address":"서울특별시 강남구 대치동 123-12","phone":"010-8765-4321","lat":37.4948,"lng":127.063,"created_at":now()}]:
+            db.put("patients",pat["id"],pat)
+    if not db.all("bookings"):
+        rows = [
+            {"id":1,"guardian_id":1,"manager_id":2,"patient_id":1,"status":"matched","booking_date":d(3),"depart_time":"13:00","treat_time":"14:00","amount":40000,"distance_km":7.1,"card_id":1,"checkin_code":"2468"},
+            {"id":2,"guardian_id":1,"manager_id":3,"patient_id":1,"status":"in_progress","booking_date":d(0),"depart_time":"13:00","treat_time":"14:00","amount":54000,"distance_km":12.4,"checkin_code":"7315","checkin_at":now(),"checkin_method":"code","started_at":now(),"exam_start_at":now(),"manager_lat":37.4801,"manager_lng":126.952,"manager_loc_at":now(),"manager_loc_source":"체험용 위치 시뮬레이션"},
+            {"id":4,"guardian_id":1,"manager_id":None,"patient_id":2,"status":"received","booking_date":d(5),"depart_time":"10:00","treat_time":"11:00","amount":40000,"distance_km":7.1},
+            {"id":5,"guardian_id":7,"manager_id":None,"patient_id":None,"patient_name":"김환자","status":"received","booking_date":d(2),"depart_time":"09:00","treat_time":"10:00","amount":45000,"distance_km":9.0,"from_addr":"서울특별시 송파구 올림픽로 300","home_addr":"서울특별시 송파구 올림픽로 300","to_addr":"서울아산병원"},
+            {"id":6,"guardian_id":1,"manager_id":3,"patient_id":1,"status":"matched","booking_date":d(1),"depart_time":"15:00","treat_time":"16:00","amount":40000,"distance_km":9.6,"applicant_count":1},
+            {"id":7,"guardian_id":1,"manager_id":2,"patient_id":1,"status":"completed","booking_date":d(-7),"depart_time":"13:00","treat_time":"14:00","amount":40000,"distance_km":7.1,"has_review":True,"has_report":True},
+        ]
+        for b in rows:
+            b.setdefault("version",1); b.setdefault("created_at",now()); db.put("bookings",b["id"],b)
+    if not db.all("gigs"):
+        for g in [
+            {"id":1,"guardian_id":1,"status":"received","start_date":d(4),"end_date":d(10),"patient_name":"성춘향","applicant_count":3,"daily_rate":150000},
+            {"id":2,"guardian_id":1,"status":"matched","start_date":d(-2),"end_date":d(5),"patient_name":"홍판서","manager_id":3,"daily_rate":160000,"hospital":"삼성서울병원","ward":"7병동","room":"702호"}]:
+            g.setdefault("created_at",now()); db.put("gigs",g["id"],g)
+        db.put("applications",1,{"id":1,"gig_id":1,"manager_id":2,"status":"applied"})
+        db.put("applications",2,{"id":2,"gig_id":1,"manager_id":4,"status":"applied"})
+    if not db.all("chats"):
+        chats = [(1,[1,2],1),(2,[1,3],2),(3,[1,3],6),(4,[1,0],None)]
+        for cid,parts,bid in chats:
+            db.put("chats",cid,{"id":cid,"participants":parts,"booking_id":bid,"is_support":cid==4,"created_at":now()})
+        msgs = [(1,1,2,"안녕하세요 고객님, 윤지영 매니저입니다. 동행 관련해서 문의 있으시면 편하게 말씀 주세요."),
+                (2,1,1,"네 감사합니다. 당일 13시에 뵙겠습니다."),
+                (3,2,3,"지금 병원으로 이동 중입니다. 도착하면 알려드릴게요."),
+                (4,4,0,"안녕하세요, protector 고객센터입니다. 무엇을 도와드릴까요?")]
+        for mid,cid,sender,body in msgs:
+            db.put("messages",mid,{"id":mid,"chat_id":cid,"sender_id":sender,"sender_role":"manager" if sender in (2,3) else "guardian",
+                                   "body":body,"is_read":0,"created_at":now()})
+    if not db.all("notifications"):
+        notes = [(1,1,"예약이 확정됐습니다","김미희 매니저가 배정됐습니다."),(2,1,"동행이 시작됐습니다","실시간 위치를 확인하세요."),
+                 (3,2,"새 예약이 도착했습니다","서울 강남구 동행 요청입니다.")]
+        for nid,uid,title,body in notes:
+            db.put("notifications",nid,{"id":nid,"user_id":uid,"kind":"booking","title":title,"body":body,"link":None,"is_read":0,"read":False,"created_at":now()})
+    seeds = {
+     "faqs":[{"id":1,"question":"병원동행은 어떻게 예약하나요?","answer":"보호자 화면에서 출발지·병원·날짜를 고르면 매니저가 배정됩니다. (체험용)","visible":1,"created_at":now()},
+             {"id":2,"question":"취소하면 환불되나요?","answer":"24시간 전 100%, 12~24시간 50% 환불 기준을 체험용으로 보여줍니다.","visible":1,"created_at":now()}],
+     "notices":[{"id":1,"title":"protector 체험판 안내","body":"실제 결제·본인인증·119 신고는 이루어지지 않는 체험판입니다.","views":341,"visible":1,"attachment":None,"created_at":now()}],
+     "terms":[{"id":1,"title":"이용약관","type":"service","version":"1.0","body":"체험용 약관입니다.","visible":1,"created_at":now()},
+              {"id":2,"title":"개인정보처리방침","type":"privacy","version":"1.0","body":"체험용 개인정보처리방침입니다.","visible":1,"created_at":now()}],
+     "cards":[{"id":1,"user_id":1,"brand":"롯데카드","card_type":"개인","last4":"1234","number":"123123*****123*","exp":"10/28","is_default":1,"created_at":now()}],
+     "coupons":[{"id":1,"user_id":1,"code":"WELCOME","title":"첫 예약 5,000원 할인","discount_type":"amount","discount_value":5000,"min_amount":30000,"used":0,"used_booking_id":None,"expires_at":d(30),"created_at":now()}],
+     "posts":[{"id":1,"user_id":1,"author_name":"홍길동","role":"guardian","category":"병원동행","sub_category":"후기","title":"부모님 병원동행 후기","body":"매니저님이 친절하셨어요.","likes":87,"dislikes":3,"views":121,"comment_count":1,"deleted":0,"created_at":now()}],
+     "comments":[{"id":1,"post_id":1,"user_id":7,"parent_id":None,"body":"저도 이용해보고 싶네요.","likes":1,"deleted":0,"created_at":now()}],
+     "reviews":[{"id":1,"booking_id":7,"manager_id":2,"guardian_id":1,"rating":5,"body":"정말 친절하고 꼼꼼하셨어요.","created_at":now()}],
+    }
+    for coll,items in seeds.items():
+        if not db.all(coll):
+            for it in items: db.put(coll,it["id"],it)
+
 
 class H(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
@@ -140,9 +408,17 @@ class H(BaseHTTPRequestHandler):
         if path in ("/api/auth/verify","/api/auth/find-password","/api/auth/reset-password"):
             return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"message":"체험용: 실제 문자/본인인증은 발송되지 않습니다."})
         if path=="/api/sos/meta":
+            u0 = self.session_user()
             return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,
-                "recipients":[{"label":"보호자","desc":"체험용 알림 기록"},{"label":"관리자 관제","desc":"체험용 알림 기록"}],
-                "procedure":["SOS 접수","수신 확인","조치 완료"],"cancel_window_seconds":10})
+                "cancel_grace_seconds":10,"cancel_window_seconds":10,
+                "recipients":[{"key":"guardian","label":"보호자","desc":"체험용 앱 알림 기록"},
+                              {"key":"admin","label":"관리자 관제","desc":"체험용 앱 알림 기록"}],
+                "procedure":["SOS 접수","수신자에게 전송","수신 확인","조치 완료"],
+                "status_labels":{"sending":"전송 중","acknowledged":"수신 확인","failed":"전송 실패","cancelled":"취소됨"},
+                "location_policy":{"old_after_seconds":300,"stale_after_seconds":120,
+                    "labels":{"ok":"위치 수신 중","delay":"위치 지연","old":"오래된 위치","unknown":"위치 미수신"},
+                    "note":"체험용 위치 시뮬레이션입니다."},
+                "my_events":[sos_shape(x) for x in db.all("sos") if u0 and x.get("user_id")==u0["id"]]})
         u = self.require()
         if not u: return
         if path.startswith("/api/admin") and u.get("role")!="admin":
@@ -177,7 +453,7 @@ class H(BaseHTTPRequestHandler):
         secure = "; Secure" if self.headers.get("X-Forwarded-Proto")=="https" else ""
         cookie = f"session={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800{secure}"
         redirect = {"admin":"/admin","manager":"/manager"}.get(user.get("role"),"/")
-        return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"redirect":redirect,"user":sanitize(user)},cookie=cookie)
+        return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"redirect":redirect,"user":public_user(user)},cookie=cookie)
 
     def signup(self, data):
         phone = str(data.get("phone","")).strip()
@@ -190,160 +466,592 @@ class H(BaseHTTPRequestHandler):
                 "name":data.get("name","회원"),"phone":phone,"email":data.get("email",""),
                 "status":"active","created_at":now(),"password":hash_pw(str(data["password"]))}
         db.put("users",uid,user)
-        return self.send_json(201,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"user":sanitize(user)})
+        return self.send_json(201,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"user":public_user(user)})
 
     def api(self, method, path, qs, data, u):
-        seg = [s for s in path.split("/") if s]  # ['api',...]
-        # me
+        seg = [s for s in path.split("/") if s]
+        uid = u["id"]
+        # demo role switch (admin only when ADMIN_PASSWORD configured)
+        if path=="/api/demo/switch" and method=="POST":
+            role = data.get("role","guardian")
+            target = {"guardian":1,"manager":2}.get(role)
+            if role=="admin":
+                if not os.environ.get("ADMIN_PASSWORD"):
+                    return self.send_json(403,{"ok":False,"message":"관리자 로그인이 비활성화되어 있습니다. ADMIN_PASSWORD 환경변수를 설정하세요."})
+                target = 999
+            tuser = db.get("users",target) if target else None
+            if not tuser: return self.send_json(404,{"ok":False,"message":"데모 계정을 찾을 수 없습니다."})
+            token = secrets.token_urlsafe(32)
+            db.put("sessions", hashlib.sha256(token.encode()).hexdigest(), {"user_id":tuser["id"],"created_at":now()})
+            secure = "; Secure" if self.headers.get("X-Forwarded-Proto")=="https" else ""
+            cookie = f"session={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800{secure}"
+            return self.send_json(200,{"ok":True,"demo":True,"user":public_user(tuser)},cookie=cookie)
         if path=="/api/me":
             if method=="PATCH":
-                for k in ("name","email","guardian_name","guardian_phone","marketing"):
+                for k in ("name","email","guardian_name","guardian_phone","marketing","account_type"):
                     if k in data: u[k]=data[k]
-                db.put("users",u["id"],u)
-            return self.send_json(200,{"ok":True,"user":sanitize(u),"demo":{"badge_text":"체험용","demo_mode":True,"demo_notice":DEMO_NOTICE,"integrations":INTEGRATIONS}})
+                db.put("users",uid,u)
+            out = public_user(u)
+            uc,un = unread_counts(uid)
+            out["unread_chats"]=uc; out["unread_notifications"]=un
+            out["cards"]=[c for c in db.all("cards") if c.get("user_id")==uid]
+            out["coupons"]=[c for c in db.all("coupons") if c.get("user_id")==uid]
+            out["patients"]=[enrich_patient(p) for p in db.all("patients") if p.get("guardian_id")==uid]
+            return self.send_json(200,{"ok":True,"user":out,"demo":DEMO_OBJ})
+        if path=="/api/me/sns":
+            return self.send_json(200,{"ok":True,"demo":True,"sns":{data.get("provider","google"):bool(data.get("connect"))}})
+        if path=="/api/me/deactivate":
+            return self.send_json(200,{"ok":True,"demo":True,"message":"체험용: 실제 탈퇴 처리는 하지 않았습니다."})
         if path=="/api/main":
-            bs = [b for b in db.all("bookings") if b.get("guardian_id")==u["id"] and b.get("status") not in ("canceled","completed")]
-            bs.sort(key=lambda b:b.get("booking_date",""))
-            return self.send_json(200,{"ok":True,"upcoming":bs[0] if bs else None,"active":next((b for b in bs if b.get("status")=="active"),None),"bookings":bs,"demo":True})
+            bs = sorted([enrich_booking(b) for b in db.all("bookings") if b.get("guardian_id")==uid],
+                        key=lambda b:b.get("booking_date",""))
+            active = next((b for b in bs if b.get("status")=="in_progress"),None)
+            upcoming = next((b for b in bs if b.get("status") in ("matched","accepted","received","requested")),None)
+            recent = next((b for b in reversed(bs) if b.get("status") in ("matched","accepted","completed")),upcoming)
+            uc,un = unread_counts(uid)
+            pats = [enrich_patient(p) for p in db.all("patients") if p.get("guardian_id")==uid]
+            return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"is_self":u.get("account_type")=="self",
+                "location":{"address":"서울 강남구 언주로 211","is_demo":True,"label":"아트리움","lat":37.4882,"lng":127.0856},
+                "patients":pats,"active":active,"upcoming":upcoming,"recent":recent,"reminders":[],
+                "bookings":bs,"unread_chats":uc,"unread_notifications":un})
         if path=="/api/quote":
-            return self.send_json(200,{"ok":True,"quote":quote(qs.get("distance_km",0),qs.get("care_hours",3),qs.get("wheelchair","없음"))})
+            q = quote(qs.get("distance_km",data.get("distance_km",7.1)), qs.get("care_hours",qs.get("hours",3)),
+                      qs.get("wheelchair","없음"))
+            return self.send_json(200,{"ok":True,"demo_notice":"체험용 견적 — 실제 결제·청구는 이루어지지 않습니다.","quote":q})
+        if path=="/api/places":
+            q = qs.get("q","")
+            base = [{"name":"서울성모병원","address":"서울 서초구 반포대로 222","distance_km":7.1},
+                    {"name":"삼성서울병원","address":"서울 강남구 일원로 81","distance_km":9.6},
+                    {"name":"서울아산병원","address":"서울 송파구 올림픽로43길 88","distance_km":12.4},
+                    {"name":"분당서울대학교병원","address":"경기 성남시 분당구 구미로173번길 82","distance_km":18.0}]
+            res = [p for p in base if q in p["name"] or q in p["address"]] or base
+            return self.send_json(200,{"ok":True,"results":res,"places":res})
+        if path=="/api/searches":
+            return self.send_json(200,{"ok":True,"keywords":[]})
         # bookings
         if path=="/api/bookings" and method=="GET":
-            bs = db.all("bookings") if u["role"]=="admin" else [b for b in db.all("bookings") if b.get("guardian_id")==u["id"] or b.get("manager_id")==u["id"]]
-            return self.send_json(200,{"ok":True,"bookings":bs,"items":bs})
+            bs = db.all("bookings") if u["role"]=="admin" else [b for b in db.all("bookings") if b.get("guardian_id")==uid or b.get("manager_id")==uid]
+            items = [enrich_booking(b) for b in bs]
+            return self.send_json(200,{"ok":True,"bookings":items,"items":items})
         if path=="/api/bookings" and method=="POST":
             q = quote(data.get("distance_km",7.1), data.get("care_hours",data.get("hours",3)), data.get("wheelchair","없음"))
             bid = db.next_id("bookings")
-            b = {**data,"id":bid,"code":f"WD-2026{bid:04d}","guardian_id":u["id"],"manager_id":data.get("manager_id"),
-                 "status":"requested","version":1,"amount":q["total"],"quote_snapshot":q,"created_at":now(),
-                 "booking_date":data.get("booking_date",data.get("date","")),"depart_time":data.get("depart_time",data.get("time","09:00"))}
-            db.put("bookings",bid,b); self.notify(u["id"],"예약이 접수됐습니다 (체험용)")
-            return self.send_json(201,{"ok":True,"booking":b,"demo":True,"demo_notice":DEMO_NOTICE})
-        m = re.match(r"^/api/bookings/(\d+)(?:/(cancel|cancel-preview|hire|rebook|review|report|applicants))?$", path)
+            b = {**data,"id":bid,"code":f"WD-2026{bid:04d}","guardian_id":uid,"manager_id":data.get("manager_id"),
+                 "patient_id":data.get("patient_id"),"patient_name":data.get("patient_name","성춘향"),
+                 "status":"received","version":1,"amount":q["total"],"total":q["total"],"quote_snapshot":q,
+                 "quote":q,"quote_json":json.dumps(q,ensure_ascii=False),"created_at":now(),
+                 "booking_date":data.get("booking_date",data.get("date","")),"depart_time":data.get("depart_time",data.get("time","13:00")),
+                 "from_addr":data.get("from_addr",(data.get("from") or {}).get("address","") if isinstance(data.get("from"),dict) else data.get("from","")),
+                 "to_addr":data.get("to_addr",(data.get("to") or {}).get("address","") if isinstance(data.get("to"),dict) else data.get("to",""))}
+            db.put("bookings",bid,b); self.notify(uid,"예약이 접수됐습니다","체험용 예약 접수입니다.")
+            return self.send_json(201,{"ok":True,"booking":enrich_booking(b),"demo":True,"demo_notice":DEMO_NOTICE})
+        if path=="/api/history":
+            bs = [enrich_booking(b) for b in db.all("bookings") if b.get("guardian_id")==uid]
+            return self.send_json(200,{"ok":True,"items":bs,"bookings":bs,"tab":qs.get("tab","all")})
+        m = re.match(r"^/api/bookings/(\d+)(?:/(cancel|cancel-preview|hire|rebook|review|report|applicants))?(?:/(share|cancel))?$", path)
         if m:
             b = db.get("bookings", m.group(1))
             if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
-            if u["role"]!="admin" and u["id"] not in (b.get("guardian_id"), b.get("manager_id")) and m.group(2) not in (None,):
-                return self.send_json(403,{"ok":False,"message":"관계없는 예약에는 접근할 수 없습니다."})
-            act = m.group(2)
+            act = m.group(2); sub = m.group(3)
             if act=="cancel-preview":
-                rate = refund_rate(b)
-                return self.send_json(200,{"ok":True,"refund_rate":rate,"refund_amount":int(b.get("amount",0)*rate),"amount":b.get("amount",0)})
+                rate = refund_rate(b); pct = int(rate*100)
+                preview = {"tier_label":"24시간 전 이상" if pct==100 else ("12~24시간 전" if pct==50 else "12시간 미만"),
+                           "refund_rate":pct,"refund_amount":int(b.get("amount",0)*rate),"amount":b.get("amount",0)}
+                return self.send_json(200,{"ok":True,"preview":preview,**preview})
             if act=="cancel":
-                rate = refund_rate(b); b["status"]="canceled"; b["cancel_tier"]=rate
-                b["refund_amount"]=int(b.get("amount",0)*rate); b["version"]=b.get("version",1)+1
-                db.put("bookings",b["id"],b)
-                return self.send_json(200,{"ok":True,"booking":b,"refund_amount":b["refund_amount"],"demo":True})
+                rate = refund_rate(b); pct=int(rate*100)
+                b["status"]="cancelled"; b["cancel_tier"]=pct; b["cancel_reason"]=data.get("reason")
+                b["refund_rate"]=pct; b["refund_amount"]=int(b.get("amount",0)*rate)
+                b["refund"]={"amount":b["refund_amount"],"rate":pct,"tier":pct}
+                b["version"]=b.get("version",1)+1; db.put("bookings",b["id"],b)
+                result = {"refund_amount":b["refund_amount"],"refund_rate":pct}
+                return self.send_json(200,{"ok":True,"booking":enrich_booking(b),"result":result,**result,"demo":True})
+            if act=="hire" and sub=="cancel":
+                b["manager_id"]=None; b["status"]="received"; db.put("bookings",b["id"],b)
+                return self.send_json(200,{"ok":True,"booking":enrich_booking(b)})
             if act=="hire":
-                return self.accept_booking(b, data.get("manager_id") or u["id"], data.get("version"))
-            return self.send_json(200,{"ok":True,"booking":b,"items":[],"applicants":[]})
-        # manager accept (concurrency + overlap guard)
-        m = re.match(r"^/api/manager/jobs/[^/]+/(\d+)/(accept|apply|hide)$", path)
+                return self.accept_booking(b, data.get("manager_id") or uid, data.get("version"))
+            if act=="rebook":
+                nb = dict(b); nb["id"]=db.next_id("bookings"); nb["status"]="received"; nb["manager_id"]=None
+                nb["created_at"]=now(); db.put("bookings",nb["id"],nb)
+                return self.send_json(201,{"ok":True,"booking":enrich_booking(nb)})
+            if act=="review":
+                rid = db.next_id("reviews")
+                rv = {"id":rid,"booking_id":b["id"],"manager_id":b.get("manager_id"),"guardian_id":uid,
+                      "rating":data.get("rating",5),"body":data.get("body",""),"created_at":now()}
+                db.put("reviews",rid,rv); b["has_review"]=True; db.put("bookings",b["id"],b)
+                return self.send_json(201,{"ok":True,"review":rv})
+            if act=="report":
+                return self.send_json(200,{"ok":True,"demo":True,"share_url":f"/#/report/{b['id']}",
+                    "report":{"booking_id":b["id"],"summary":"체험용 진료 리포트입니다.","created_at":now()}})
+            if act=="applicants":
+                apps = [a for a in db.all("applications") if a.get("booking_id")==b["id"]]
+                return self.send_json(200,{"ok":True,"booking":enrich_booking(b),"applicants":self.applicant_list(apps)})
+            eb = enrich_booking(b)
+            return self.send_json(200,{"ok":True,"booking":eb,"checkin":eb.get("checkin"),"checkin_code":eb.get("checkin_code"),
+                "timeline":timeline(eb),"applications":[],"alimtalk_logs":[],"compensation_logs":[],
+                "report":None,"review":next((r for r in db.all("reviews") if r.get("booking_id")==b["id"]),None),
+                "sos":[sos_shape(s) for s in db.all("sos") if s.get("booking_id")==b["id"]],
+                "demo_notice":DEMO_NOTICE})
+        m = re.match(r"^/api/live/(\d+)$", path)
         if m:
-            b = db.get("bookings", m.group(1))
+            b = db.get("bookings",m.group(1))
             if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
-            if m.group(2)=="accept": return self.accept_booking(b, u["id"], data.get("version"))
-            return self.send_json(200,{"ok":True})
+            eb = enrich_booking(b)
+            loc_at = eb.get("manager_loc_at")
+            status = {"age_seconds":None,"is_demo":True,"label":"위치 수신 중" if loc_at else "위치 미수신",
+                      "last_received_at":loc_at,"level":"ok" if loc_at else "unknown",
+                      "source":"체험용 위치 시뮬레이션","stale":not bool(loc_at),"updated_at":loc_at,
+                      "warning":"" if loc_at else "위치 정보가 아직 수신되지 않았습니다."}
+            return self.send_json(200,{"ok":True,"booking":eb,"manager":eb.get("manager"),"checkin":eb.get("checkin"),
+                "location_status":status,
+                "manager_location":{"age_seconds":None,"is_demo":True,"label":"매니저 현재 위치",
+                    "lat":eb.get("manager_lat") or 37.4882,"lng":eb.get("manager_lng") or 127.0856,
+                    "source":"체험용 위치 시뮬레이션","stale":not bool(loc_at),
+                    "stale_label":status["label"],"stale_level":status["level"],"updated_at":loc_at,
+                    "warning":status["warning"]},
+                "patient_location":{"address":eb["patient"]["address"],"label":eb["patient"]["name"],
+                    "lat":eb["patient"]["lat"],"lng":eb["patient"]["lng"]},
+                "progress":[{"key":"pickup","label":"픽업완료","at":eb.get("pickup_at"),"done":bool(eb.get("pickup_at"))},
+                            {"key":"arrive","label":"병원도착","at":eb.get("arrive_at"),"done":bool(eb.get("arrive_at"))},
+                            {"key":"return","label":"귀가완료","at":eb.get("return_at"),"done":bool(eb.get("return_at"))}],
+                "timeline":timeline(eb),"demo_notice":DEMO_NOTICE})
+        # gigs (간병 구인)
+        if path=="/api/gigs" and method=="POST":
+            gid = db.next_id("gigs")
+            g = {**data,"id":gid,"guardian_id":uid,"status":"received","created_at":now()}
+            db.put("gigs",gid,g)
+            return self.send_json(201,{"ok":True,"gig":enrich_gig(g),"demo":True,"demo_notice":DEMO_NOTICE})
+        if path=="/api/gigs" and method=="GET":
+            gs = [enrich_gig(g) for g in db.all("gigs")]
+            return self.send_json(200,{"ok":True,"gigs":gs,"items":gs})
+        m = re.match(r"^/api/gigs/(\d+)(?:/(hire|cancel))?$", path)
+        if m:
+            g = db.get("gigs",m.group(1))
+            if not g: return self.send_json(404,{"ok":False,"message":"구인을 찾을 수 없습니다."})
+            if m.group(2)=="hire":
+                g["manager_id"]=data.get("manager_id"); g["status"]="matched"; db.put("gigs",g["id"],g)
+            elif m.group(2)=="cancel":
+                g["status"]="cancelled"; g["cancel_reason"]=data.get("reason"); db.put("gigs",g["id"],g)
+            apps = [a for a in db.all("applications") if a.get("gig_id")==g["id"]]
+            return self.send_json(200,{"ok":True,"gig":enrich_gig(g),"applicants":self.applicant_list(apps),"review":None})
+        # manager
         if path in ("/api/manager/bookings","/api/manager/feed"):
-            bs = [b for b in db.all("bookings") if b.get("manager_id")==u["id"] or b.get("status")=="requested"]
-            return self.send_json(200,{"ok":True,"items":bs,"bookings":bs})
+            tab = qs.get("tab","all")
+            allb = [enrich_booking(b) for b in db.all("bookings")]
+            if path.endswith("feed"):
+                items = [b for b in allb if b.get("status")=="received"]
+                for b in items:
+                    b["applied"] = any(a.get("booking_id")==b["id"] and a.get("manager_id")==uid for a in db.all("applications"))
+                    b["estimated_income"] = int(b.get("amount",0)*0.9)
+                active = next((b for b in allb if b.get("manager_id")==uid and b.get("status")=="in_progress"),None)
+                upcoming = next((b for b in allb if b.get("manager_id")==uid and b.get("status") in ("matched","accepted")),None)
+                uc,un = unread_counts(uid)
+                region = (manager_profile(u) or {}).get("region","서울 강남구")
+                return self.send_json(200,{"ok":True,"items":items,"active":active,"upcoming":upcoming,
+                    "my_region":region,"region":region,"region_change_allowed":True,"type":qs.get("type","walk"),
+                    "unread_chats":uc,"unread_notifications":un})
+            items = [b for b in allb if b.get("manager_id")==uid]
+            if tab=="active": items = [b for b in items if b.get("status") in ("in_progress","matched","accepted")]
+            return self.send_json(200,{"ok":True,"items":items,"bookings":items,"tab":tab})
         if path=="/api/manager/profile":
             if method in ("POST","PATCH"):
+                prof = dict(u.get("profile") or {})
                 for k,v in data.items():
-                    if k not in ("password","role","id"): u[k]=v
-                db.put("users",u["id"],u)
-            return self.send_json(200,{"ok":True,"profile":sanitize(u),"user":sanitize(u)})
+                    if k not in ("password","role","id"): prof[k]=v
+                u["profile"]=prof; db.put("users",uid,u)
+            return self.send_json(200,{"ok":True,"profile":manager_profile(u),"user":public_user(u)})
+        if path=="/api/manager/account":
+            if method=="POST":
+                u["bank"]={"bank":data.get("bank",""),"account_no":data.get("account_no",""),"account_holder":data.get("account_holder","")}
+                db.put("users",uid,u)
+            return self.send_json(200,{"ok":True,"bank":u.get("bank") or {"bank":"","account_no":"","account_holder":""}})
+        if path=="/api/manager/revenue":
+            mine = [b for b in db.all("bookings") if b.get("manager_id")==uid]
+            expected = int(sum(b.get("amount",0) for b in mine)*0.9)
+            return self.send_json(200,{"ok":True,"month":datetime.now().strftime("%Y-%m"),"expected":expected,
+                "approved":0,"available":0,"withdrawn":0,"settlements":[],"withdrawals":[],
+                "bank":u.get("bank") or {"bank":"국민은행","account_no":"123456-**-****","account_holder":u.get("name","")}})
+        if path=="/api/manager/withdraw":
+            return self.send_json(200,{"ok":True,"demo":True,"message":"체험용: 실제 출금은 이루어지지 않습니다."})
+        if path=="/api/manager/grade":
+            prof = manager_profile(u) or {}
+            return self.send_json(200,{"ok":True,"grade":prof.get("grade","일반"),"rating":prof.get("rating",0),
+                "reviews":prof.get("review_count",0),"completed":0,"earned":0,"high_reviews":0,
+                "last_updated":now()[:10],"next_review":now()[:10],
+                "criteria":[{"grade":"프로","condition":"평점 4.5 이상","incentive":3},
+                            {"grade":"베스트","condition":"평점 4.8 이상","incentive":5}]})
+        if path=="/api/manager/schedule":
+            month = qs.get("month",datetime.now().strftime("%Y-%m"))
+            events = [{"booking_id":b["id"],"date":b.get("booking_date",""),"time":b.get("depart_time",""),
+                       "name":b.get("patient_name","환자"),"status":b.get("status",""),"type":"walk"}
+                      for b in db.all("bookings") if b.get("manager_id")==uid and str(b.get("booking_date","")).startswith(month)]
+            return self.send_json(200,{"ok":True,"month":month,"events":events})
+        m = re.match(r"^/api/manager/bookings/(\d+)/(cancel|checkin|return-error|status)$", path)
+        if m:
+            b = db.get("bookings",m.group(1))
+            if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
+            act = m.group(2)
+            if act=="cancel": b["status"]="cancelled"; b["cancel_reason"]=data.get("reason")
+            elif act=="checkin": b["checkin_at"]=now(); b["checkin_method"]=data.get("method","code"); b["has_checkin"]=True
+            elif act=="status": b["status"]=data.get("status",b.get("status"))
+            db.put("bookings",b["id"],b)
+            return self.send_json(200,{"ok":True,"booking":enrich_booking(b),"demo":True})
+        m = re.match(r"^/api/manager/gigs/(\d+)/care$", path)
+        if m:
+            g = db.get("gigs",m.group(1))
+            if not g: return self.send_json(404,{"ok":False})
+            g["status"]="in_progress" if data.get("action")=="start" else "completed"
+            db.put("gigs",g["id"],g)
+            return self.send_json(200,{"ok":True,"gig":enrich_gig(g)})
+        m = re.match(r"^/api/manager/jobs/([^/]+)/(\d+)(?:/(accept|apply|hide))?$", path)
+        if m:
+            kind, jid, act = m.group(1), int(m.group(2)), m.group(3)
+            if kind=="care":
+                g = db.get("gigs",jid)
+                if not g: return self.send_json(404,{"ok":False,"message":"구인을 찾을 수 없습니다."})
+                if act in ("accept","apply"):
+                    aid = db.next_id("applications")
+                    db.put("applications",aid,{"id":aid,"gig_id":jid,"manager_id":uid,"status":"applied"})
+                    if act=="accept": g["manager_id"]=uid; g["status"]="matched"; db.put("gigs",jid,g)
+                return self.send_json(200,{"ok":True,"gig":enrich_gig(g),
+                    "applicants":self.applicant_list([a for a in db.all("applications") if a.get("gig_id")==jid])})
+            b = db.get("bookings",jid)
+            if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
+            if act=="accept": return self.accept_booking(b, uid, data.get("version"))
+            if act=="apply":
+                aid = db.next_id("applications")
+                db.put("applications",aid,{"id":aid,"booking_id":jid,"manager_id":uid,"status":"applied"})
+                b["applicant_count"]=b.get("applicant_count",0)+1; db.put("bookings",jid,b)
+            return self.send_json(200,{"ok":True,"booking":enrich_booking(b)})
         # patients / managers
         if path=="/api/patients":
             if method=="POST":
-                pid = db.next_id("patients"); pat = {**data,"id":pid,"guardian_id":u["id"],"created_at":now()}
-                db.put("patients",pid,pat); return self.send_json(201,{"ok":True,"patient":pat})
-            pats = [x for x in db.all("patients") if x.get("guardian_id")==u["id"]]
+                pid = db.next_id("patients"); pat = {**data,"id":pid,"guardian_id":uid,"created_at":now()}
+                db.put("patients",pid,pat); return self.send_json(201,{"ok":True,"patient":enrich_patient(pat)})
+            pats = [enrich_patient(p) for p in db.all("patients") if p.get("guardian_id")==uid]
             return self.send_json(200,{"ok":True,"patients":pats,"items":pats})
         m = re.match(r"^/api/patients/(\d+)$", path)
         if m:
             pat = db.get("patients",m.group(1))
-            if not pat or (u["role"]!="admin" and pat.get("guardian_id")!=u["id"]):
+            if not pat or (u["role"]!="admin" and pat.get("guardian_id")!=uid):
                 return self.send_json(404,{"ok":False,"message":"환자 정보를 찾을 수 없습니다."})
             if method=="DELETE": db.delete("patients",pat["id"]); return self.send_json(200,{"ok":True,"deleted":True})
             if method in ("POST","PATCH"): pat.update({k:v for k,v in data.items() if k!="id"}); db.put("patients",pat["id"],pat)
-            return self.send_json(200,{"ok":True,"patient":pat})
+            return self.send_json(200,{"ok":True,"patient":enrich_patient(pat)})
         m = re.match(r"^/api/managers/(\d+)$", path)
         if m:
             mgr = db.get("users",m.group(1))
-            if not mgr or mgr.get("role")!="manager": return self.send_json(404,{"ok":False})
-            return self.send_json(200,{"ok":True,"manager":sanitize(mgr)})
+            if not mgr or mgr.get("role")!="manager": return self.send_json(404,{"ok":False,"message":"매니저를 찾을 수 없습니다."})
+            revs = [{"body":r.get("body",""),"created_at":r.get("created_at",now()),"rating":r.get("rating",5)}
+                    for r in db.all("reviews") if r.get("manager_id")==mgr["id"]]
+            return self.send_json(200,{"ok":True,"manager":manager_profile(mgr),"reviews":revs})
+        # cards / coupons
+        if path=="/api/cards":
+            if method=="POST":
+                cid = db.next_id("cards")
+                card = {"id":cid,"user_id":uid,"brand":data.get("brand","체험용 카드"),"card_type":"개인",
+                        "last4":str(data.get("number","1234"))[-4:],"number":"****-****-****-"+str(data.get("number","1234"))[-4:],
+                        "exp":data.get("exp",""),"is_default":0,"created_at":now(),"demo":True}
+                db.put("cards",cid,card); return self.send_json(201,{"ok":True,"card":card,"demo":True})
+            cards = [c for c in db.all("cards") if c.get("user_id")==uid]
+            return self.send_json(200,{"ok":True,"cards":cards})
+        m = re.match(r"^/api/cards/(\d+)$", path)
+        if m:
+            if method=="DELETE": db.delete("cards",m.group(1))
+            return self.send_json(200,{"ok":True})
+        if path=="/api/coupons":
+            cs = [c for c in db.all("coupons") if c.get("user_id")==uid]
+            return self.send_json(200,{"ok":True,"coupons":cs})
+        if path=="/api/coupons/register":
+            return self.send_json(200,{"ok":True,"demo":True,"message":"체험용 쿠폰이 등록됐습니다."})
         # SOS
         if path=="/api/sos" and method=="POST":
+            import time as _t
             sid = db.next_id("sos")
-            s = {"id":sid,"user_id":u["id"],"booking_id":data.get("booking_id"),"status":"sent","demo":True,
-                 "demo_notice":DEMO_NOTICE,"created_at":now(),"location":data.get("location"),"location_at":now()}
-            db.put("sos",sid,s); return self.send_json(201,{"ok":True,"sos":s,"demo":True})
+            s = {"id":sid,"user_id":uid,"booking_id":data.get("booking_id"),"message":data.get("message",""),
+                 "status":"sending","demo":True,"demo_notice":DEMO_NOTICE,"created_at":now(),"created_ts":_t.time(),
+                 "location":data.get("location"),"location_at":now(),"retry_count":0}
+            db.put("sos",sid,s); self.notify(uid,"SOS가 접수됐습니다","체험용 SOS 기록입니다.")
+            return self.send_json(201,{"ok":True,"sos":sos_shape(s),"demo":True})
         m = re.match(r"^/api/sos/(\d+)(?:/(ack|cancel|retry))?$", path)
         if m:
             s = db.get("sos",m.group(1))
-            if not s: return self.send_json(404,{"ok":False})
-            if m.group(2): s["status"]={"ack":"acknowledged","cancel":"canceled","retry":"sent"}[m.group(2)]; db.put("sos",s["id"],s)
-            return self.send_json(200,{"ok":True,"sos":s})
+            if not s: return self.send_json(404,{"ok":False,"message":"SOS를 찾을 수 없습니다."})
+            act = m.group(2)
+            if act=="ack": s["status"]="acknowledged"; s["ack_at"]=now()
+            elif act=="cancel": s["status"]="cancelled"
+            elif act=="retry": s["retry_count"]=s.get("retry_count",0)+1; s["status"]="sending"
+            if act: db.put("sos",s["id"],s)
+            return self.send_json(200,{"ok":True,"sos":sos_shape(s),"resent":act=="retry"})
         # chats
         if path=="/api/chats" and method=="GET":
-            cs = [c for c in db.all("chats") if u["id"] in c.get("participants",[])]
-            return self.send_json(200,{"ok":True,"chats":cs,"items":cs})
+            cs = [enrich_chat(c,uid) for c in db.all("chats") if uid in c.get("participants",[])]
+            return self.send_json(200,{"ok":True,"chats":cs,"items":cs,"total":len(cs)})
         if path=="/api/chats/open" and method=="POST":
+            other = data.get("other_id") or data.get("manager_id") or data.get("user_id")
             cid = db.next_id("chats")
-            c = {"id":cid,"participants":[u["id"],data.get("other_id")],"booking_id":data.get("booking_id"),"created_at":now()}
-            db.put("chats",cid,c); return self.send_json(201,{"ok":True,"chat":c})
+            c = {"id":cid,"participants":[uid,other],"booking_id":data.get("booking_id"),"created_at":now()}
+            db.put("chats",cid,c)
+            return self.send_json(201,{"ok":True,"chat":enrich_chat(c,uid),"chat_id":cid})
+        if path=="/api/chats/delete" and method=="POST":
+            for cid in data.get("ids",[]): db.delete("chats",cid)
+            return self.send_json(200,{"ok":True})
+        if path=="/api/support/chat" and method=="POST":
+            existing = next((c for c in db.all("chats") if c.get("is_support") and uid in c.get("participants",[])),None)
+            if existing: return self.send_json(200,{"ok":True,"chat_id":existing["id"],"chat":enrich_chat(existing,uid)})
+            cid = db.next_id("chats")
+            c = {"id":cid,"participants":[uid,0],"booking_id":None,"is_support":True,"created_at":now()}
+            db.put("chats",cid,c)
+            return self.send_json(201,{"ok":True,"chat_id":cid,"chat":enrich_chat(c,uid)})
         m = re.match(r"^/api/chats/(\d+)/messages$", path)
         if m:
+            cid = int(m.group(1)); chat = db.get("chats",cid)
             if method=="POST":
                 mid = db.next_id("messages")
-                msg = {"id":mid,"chat_id":int(m.group(1)),"sender_id":u["id"],"body":str(data.get("body",""))[:1000],"created_at":now()}
+                msg = {"id":mid,"chat_id":cid,"sender_id":uid,"sender_role":u.get("role"),
+                       "body":str(data.get("body",data.get("message","")))[:1000],"is_read":0,"created_at":now()}
                 db.put("messages",mid,msg); return self.send_json(201,{"ok":True,"message":msg})
-            msgs = [x for x in db.all("messages") if x.get("chat_id")==int(m.group(1))]
-            return self.send_json(200,{"ok":True,"messages":msgs,"items":msgs})
+            msgs = sorted([x for x in db.all("messages") if x.get("chat_id")==cid], key=lambda x:x.get("id",0))
+            ec = enrich_chat(chat,uid) if chat else {"other":{"id":0,"name":"상대","activity_name":"상대"},"booking":None,"is_support":False}
+            return self.send_json(200,{"ok":True,"chat_id":cid,"is_support":ec["is_support"],"other":ec["other"],
+                                       "booking":ec["booking"],"messages":msgs,"items":msgs})
         # notifications
         if path=="/api/notifications":
-            ns = [n for n in db.all("notifications") if n.get("user_id")==u["id"]]
-            return self.send_json(200,{"ok":True,"notifications":ns,"items":ns,"unread":sum(1 for n in ns if not n.get("read"))})
+            ns = [n for n in db.all("notifications") if n.get("user_id")==uid]
+            return self.send_json(200,{"ok":True,"notifications":ns,"items":ns,
+                "unread":sum(1 for n in ns if not n.get("is_read") and not n.get("read"))})
         if path=="/api/notifications/read-all":
             for n in db.all("notifications"):
-                if n.get("user_id")==u["id"]: n["read"]=True; db.put("notifications",n["id"],n)
+                if n.get("user_id")==uid: n["read"]=True; n["is_read"]=1; db.put("notifications",n["id"],n)
             return self.send_json(200,{"ok":True})
-        # admin read APIs
+        m = re.match(r"^/api/notifications/(\d+)/read$", path)
+        if m:
+            n = db.get("notifications",m.group(1))
+            if n: n["read"]=True; n["is_read"]=1; db.put("notifications",n["id"],n)
+            return self.send_json(200,{"ok":True})
+        # community / support content
+        if path=="/api/community/categories":
+            cats = [{"name":"병원동행","subs":["후기","질문","정보"]},{"name":"간병","subs":["후기","질문","구인"]},
+                    {"name":"자유","subs":["일상","고민"]}]
+            return self.send_json(200,{"ok":True,"categories":cats})
+        if path=="/api/posts":
+            if method=="POST":
+                pid = db.next_id("posts")
+                post = {"id":pid,"user_id":uid,"author_name":u.get("name","회원"),"role":u.get("role"),
+                        "category":data.get("category","자유"),"sub_category":data.get("sub_category",""),
+                        "title":data.get("title",""),"body":data.get("body",""),"likes":0,"dislikes":0,"views":0,
+                        "comment_count":0,"deleted":0,"created_at":now()}
+                db.put("posts",pid,post); return self.send_json(201,{"ok":True,"post":post})
+            posts = [p for p in db.all("posts") if not p.get("deleted")]
+            cats = sorted({p.get("category","자유") for p in posts}) or ["병원동행","간병","자유"]
+            return self.send_json(200,{"ok":True,"posts":posts,"items":posts,"categories":cats})
+        m = re.match(r"^/api/posts/(\d+)(?:/(comments|vote))?$", path)
+        if m:
+            post = db.get("posts",m.group(1))
+            if not post: return self.send_json(404,{"ok":False,"message":"게시글을 찾을 수 없습니다."})
+            if m.group(2)=="comments" and method=="POST":
+                cid = db.next_id("comments")
+                cm = {"id":cid,"post_id":post["id"],"user_id":uid,"parent_id":data.get("parent_id"),
+                      "body":data.get("body",""),"likes":0,"deleted":0,"created_at":now()}
+                db.put("comments",cid,cm); return self.send_json(201,{"ok":True,"comment":cm})
+            if m.group(2)=="vote":
+                return self.send_json(200,{"ok":True,"my_vote":data.get("vote")})
+            comments = [c for c in db.all("comments") if c.get("post_id")==post["id"]]
+            return self.send_json(200,{"ok":True,"post":post,"comments":comments,
+                                       "comment_count":len(comments),"my_vote":None})
+        if path=="/api/reports":
+            if method=="POST":
+                rid = db.next_id("reports")
+                rep = {"id":rid,"user_id":uid,**data,"status":"received","created_at":now()}
+                db.put("reports",rid,rep); return self.send_json(201,{"ok":True,"report":rep})
+            reps = [r for r in db.all("reports") if r.get("user_id")==uid]
+            return self.send_json(200,{"ok":True,"reports":reps,"items":reps,"counts":{"today":0}})
+        for coll,key in (("faqs","faqs"),("notices","notices"),("terms","terms")):
+            if path==f"/api/{coll}":
+                items = db.all(coll)
+                return self.send_json(200,{"ok":True,key:items,"items":items})
+            m = re.match(rf"^/api/{coll}/(\d+)$", path)
+            if m:
+                item = db.get(coll,m.group(1))
+                if not item: return self.send_json(404,{"ok":False,"message":"찾을 수 없습니다."})
+                singular = {"faqs":"faq","notices":"notice","terms":"term"}[coll]
+                return self.send_json(200,{"ok":True,singular:item})
         if path.startswith("/api/admin"):
-            return self.admin(path, method, data)
-        # generic safe fallback for remaining frontend routes (empty collections, no fake success for payments)
+            return self.admin(path, method, data, qs)
         key = seg[-1] if seg else "items"
         return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"items":[],"bookings":[],"posts":[],
                                    "notices":[],"faqs":[],"terms":[],"cards":[],"coupons":[],"gigs":[],"reports":[],
-                                   "categories":[],"places":[],"history":[],"searches":[],key:[]})
+                                   "categories":[],"places":[],"results":[],"history":[],"searches":[],"keywords":[],key:[]})
 
-    def notify(self, uid, text):
+    def applicant_list(self, apps):
+        out = []
+        for a in apps:
+            mgr = db.get("users",a.get("manager_id"))
+            if not mgr: continue
+            prof = manager_profile(mgr)
+            prof["application_status"] = a.get("status","applied")
+            prof["hired"] = a.get("status")=="hired"
+            out.append(prof)
+        return out
+
+    def notify(self, uid, title, body=""):
         nid = db.next_id("notifications")
-        db.put("notifications",nid,{"id":nid,"user_id":uid,"text":text,"read":False,"created_at":now()})
+        db.put("notifications",nid,{"id":nid,"user_id":uid,"kind":"booking","title":title,"body":body,
+                                    "text":title,"link":None,"is_read":0,"read":False,"created_at":now()})
 
     def accept_booking(self, b, manager_id, version=None):
-        if b.get("status")!="requested" or (version is not None and int(version)!=b.get("version",1)):
+        if b.get("status") not in ("requested","received") or (version is not None and int(version)!=b.get("version",1)):
             return self.send_json(409,{"ok":False,"message":"이미 수락된 예약입니다."})
         # overlap guard for the manager
         for other in db.all("bookings"):
             if other.get("manager_id")==manager_id and other.get("status") in ("accepted","active") \
                and other.get("booking_date")==b.get("booking_date") and other.get("depart_time")==b.get("depart_time"):
                 return self.send_json(409,{"ok":False,"message":"같은 시간에 이미 예약이 있습니다."})
-        b["status"]="accepted"; b["manager_id"]=manager_id; b["version"]=b.get("version",1)+1
+        b["status"]="matched"; b["manager_id"]=manager_id; b["version"]=b.get("version",1)+1
         db.put("bookings",b["id"],b)
-        return self.send_json(200,{"ok":True,"booking":b})
+        return self.send_json(200,{"ok":True,"booking":enrich_booking(b)})
 
-    def admin(self, path, method, data):
+    def admin(self, path, method, data, qs=None):
+        qs = qs or {}
+        users = db.all("users")
+        members = [public_user(x) for x in users if x.get("role")=="guardian"]
+        managers = [public_user(x) for x in users if x.get("role")=="manager"]
+        bookings = [enrich_booking(b) for b in db.all("bookings")]
+        gigs = [enrich_gig(g) for g in db.all("gigs")]
         if path=="/api/admin/summary":
-            return self.send_json(200,{"ok":True,"users":len(db.all("users")),"bookings":len(db.all("bookings")),
-                                       "sos":len(db.all("sos")),"demo":True,"integrations":INTEGRATIONS})
-        coll = {"members":"users","accounts":"users","managers":"users","bookings":"bookings","reports":"reports",
-                "posts":"posts","notices":"notices","faqs":"faqs","terms":"terms","gigs":"gigs","coupons":"coupons"}.get(path.split("/")[-1])
-        items = db.all(coll) if coll else []
-        if coll=="users": items = [sanitize(x) for x in items]
-        return self.send_json(200,{"ok":True,"items":items,"members":items,"bookings":items,"managers":items,
-                                   "accounts":items,"reports":items,"posts":items,"demo":True})
+            revenue = sum(b.get("amount",0) for b in bookings if b.get("status")!="cancelled")
+            return self.send_json(200,{"ok":True,"unread":0,
+                "stats":{"members":len(members),"managers":len(managers),"month_bookings":len(bookings),
+                         "month_gigs":len(gigs),"month_revenue":revenue,"month_fee":int(revenue*0.1),
+                         "pending_managers":sum(1 for m in managers if m.get("status")=="pending"),
+                         "pending_settlements":0,"pending_settlement_amount":0,"reports_today":0,
+                         "total_fee":int(revenue*0.1),"total_settlement":int(revenue*0.9)},
+                "recent_bookings":bookings[:5],"recent_gigs":gigs[:5],
+                "series":[{"label":f"{i}일","revenue":0,"bookings":0} for i in range(1,8)],"demo":True})
+        if path=="/api/admin/members":
+            counts = {"total":len(members),"active":sum(1 for m in members if m.get("status")=="active"),
+                      "pending":sum(1 for m in members if m.get("status")=="pending"),
+                      "suspended":0,"withdrawn":0}
+            return self.send_json(200,{"ok":True,"members":members,"items":members,"counts":counts})
+        if path=="/api/admin/managers":
+            counts = {"total":len(managers),"active":sum(1 for m in managers if m.get("status")=="active"),
+                      "pending":sum(1 for m in managers if m.get("status")=="pending"),"withdrawn":0}
+            return self.send_json(200,{"ok":True,"managers":managers,"items":managers,"counts":counts})
+        if path=="/api/admin/accounts":
+            accts = [public_user(x) for x in users if x.get("role")=="admin"]
+            return self.send_json(200,{"ok":True,"accounts":accts,"items":accts})
+        if path=="/api/admin/bookings":
+            return self.send_json(200,{"ok":True,"bookings":bookings,"items":bookings})
+        if path=="/api/admin/gigs":
+            return self.send_json(200,{"ok":True,"gigs":gigs,"items":gigs})
+        if path=="/api/admin/posts":
+            posts = db.all("posts"); return self.send_json(200,{"ok":True,"posts":posts,"items":posts})
+        if path=="/api/admin/reports":
+            reps = db.all("reports")
+            return self.send_json(200,{"ok":True,"reports":reps,"items":reps,"counts":{"today":0}})
+        if path=="/api/admin/reviews":
+            revs = db.all("reviews"); return self.send_json(200,{"ok":True,"reviews":revs,"items":revs})
+        if path=="/api/admin/payments":
+            pays = [{"id":b["id"],"booking_id":b["id"],"code":b.get("code"),"amount":b.get("amount",0),
+                     "status":b.get("payment_status","paid"),"method":b.get("pay_method","카드"),
+                     "created_at":b.get("created_at",now())} for b in bookings]
+            return self.send_json(200,{"ok":True,"payments":pays,"items":pays,
+                "summary":{"count":len(pays),"paid":sum(p["amount"] for p in pays),"cancelled":0}})
+        if path=="/api/admin/settlements":
+            return self.send_json(200,{"ok":True,"settlements":[],"items":[],
+                "summary":{"approved":0,"fee":0,"paid":0,"pending":0}})
+        if path=="/api/admin/incentives":
+            return self.send_json(200,{"ok":True,"incentives":[],"items":[],"rates":{"best":5,"pro":3}})
+        if path=="/api/admin/messenger":
+            chats = [enrich_chat(c,999) for c in db.all("chats")]
+            return self.send_json(200,{"ok":True,"chats":chats,"items":chats})
+        if path=="/api/admin/notifications":
+            return self.send_json(200,{"ok":True,"notifications":[],"items":[]})
+        if path=="/api/admin/audit-logs":
+            return self.send_json(200,{"ok":True,"logs":[],"items":[],"total":0,"limit":100,"offset":0,
+                "facets":{"actions":[],"actor_roles":[],"resource_types":[]}})
+        if path=="/api/admin/retention":
+            return self.send_json(200,{"ok":True,"demo_notice":"체험용 — 서버 DB에 저장된 데이터를 대상으로 합니다.",
+                "counts":{"alimtalk":0,"audit_logs":0,"care_reports":0,"location":0,"notifications":len(db.all("notifications")),
+                          "report_photos":0,"searches":0,"sos":len(db.all("sos"))},
+                "immediate":["환자 정보 삭제 요청 시 즉시 삭제","회원 탈퇴 시 개인 식별 정보 비식별화/삭제"],
+                "last_run":None,
+                "policy":[{"key":"location","label":"위치정보 (마지막 수신 위치)","retention_days":30,"auto":True,
+                           "basis":"위치정보의 보호 및 이용 등에 관한 법률","scope":"bookings.manager_lat/lng","trigger":"보관기간 경과 시 자동 파기"},
+                          {"key":"sos","label":"SOS 기록","retention_days":365,"auto":True,
+                           "basis":"안전사고 대응 기록","scope":"sos","trigger":"보관기간 경과 시 자동 파기"}]})
+        if path=="/api/admin/settings":
+            settings = {"auto_approve_manager":"0","base_fare":"30000","cancel_free_hours":"24","cancel_partial_hours":"12",
+                        "cancel_partial_rate":"50","checkin_radius_m":"200","daily_rate":"150000","extra_fee":"5000",
+                        "fee_rate":"10","hourly_rate":"10000","incentive_best":"5","incentive_pro":"3",
+                        "min_amount":"30000","min_hours":"3","per_km":"1000","region_change_allowed":"1",
+                        "sos_cancel_grace_seconds":"10","wheelchair_fee":"5000"}
+            if method in ("POST","PATCH"):
+                for k in settings:
+                    if k in data: settings[k]=str(data[k])
+            return self.send_json(200,{"ok":True,"settings":settings,
+                "compensation_policy":{"late":[
+                    {"key":"on_time","label":"정시 또는 10분 미만 지각","min_late":None,"max_late":10,"deduction_rate":0,"refund_rate":0,"rule":"10분 미만 지각은 감액·환불 없음"},
+                    {"key":"late_minor","label":"10분 이상 ~ 30분 미만 지각","min_late":10,"max_late":30,"deduction_rate":10,"refund_rate":10,"rule":"매니저 정산 10% 감액, 보호자 10% 환불"},
+                    {"key":"late_major","label":"30분 이상 지각","min_late":30,"max_late":None,"deduction_rate":30,"refund_rate":30,"rule":"매니저 정산 30% 감액, 보호자 30% 환불"}],
+                    "manager_cancel":{"key":"manager_cancel","label":"매니저 사정으로 예약 취소","deduction_rate":0,"refund_rate":100,"replacement":True,"rule":"100% 환불, 대체 매칭 우선"},
+                    "no_show":{"key":"no_show","label":"노쇼 · 결근 (무단 미출근)","deduction_rate":100,"refund_rate":100,"replacement":True,"rule":"100% 환불, 정산 몰수, 대체 매칭 우선"}},
+                "compensation_policy_text":["매니저 지각 10분 이상 30분 미만: 정산 10% 감액 · 보호자 10% 환불",
+                                            "노쇼·결근: 보호자 100% 환불 · 정산 100% 몰수"]})
+        for coll in ("notices","faqs","terms","coupons"):
+            if path==f"/api/admin/{coll}":
+                items = db.all(coll)
+                return self.send_json(200,{"ok":True,coll:items,"items":items})
+        # detail / action endpoints: return enriched object or ok
+        m = re.match(r"^/api/admin/(members|managers|bookings|gigs|posts|live)/(\d+)(?:/(status|verify|insurance|cancel|compensation|delete))?$", path)
+        if m:
+            kind, oid, act = m.group(1), int(m.group(2)), m.group(3)
+            if kind in ("members","managers"):
+                target = db.get("users",oid)
+                if not target: return self.send_json(404,{"ok":False,"message":"회원을 찾을 수 없습니다."})
+                if act=="status" and method in ("POST","PATCH"):
+                    target["status"]=data.get("status",target.get("status")); db.put("users",oid,target)
+                if act in ("verify","insurance"):
+                    prof=dict(target.get("profile") or {})
+                    if act=="verify": prof["credential_status"]="verified"; prof["credential_label"]="확인됨"
+                    else: prof["insurance_status"]="verified"; prof["insurance_label"]="체험용·가입 확인됨"
+                    target["profile"]=prof; db.put("users",oid,target)
+                return self.send_json(200,{"ok":True,"member":public_user(target),"manager":public_user(target),"user":public_user(target)})
+            if kind in ("bookings","live"):
+                b = db.get("bookings",oid)
+                if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
+                if act=="cancel": b["status"]="cancelled"; db.put("bookings",oid,b)
+                eb = enrich_booking(b)
+                return self.send_json(200,{"ok":True,"booking":eb,"manager":eb.get("manager"),
+                    "timeline":timeline(eb),"demo_notice":DEMO_NOTICE,
+                    "manager_location":{"label":"매니저 현재 위치","lat":eb.get("manager_lat") or 37.4882,
+                                        "lng":eb.get("manager_lng") or 127.0856,"is_demo":True,"stale":not eb.get("manager_loc_at"),
+                                        "stale_label":"위치 수신 중" if eb.get("manager_loc_at") else "위치 미수신",
+                                        "updated_at":eb.get("manager_loc_at"),"warning":""},
+                    "patient_location":{"label":eb["patient"]["name"],"address":eb["patient"]["address"],
+                                        "lat":eb["patient"]["lat"],"lng":eb["patient"]["lng"]},
+                    "location_status":{"label":"위치 수신 중" if eb.get("manager_loc_at") else "위치 미수신",
+                                       "level":"ok" if eb.get("manager_loc_at") else "unknown","is_demo":True,
+                                       "stale":not eb.get("manager_loc_at"),"warning":""}})
+            if kind=="gigs":
+                g = db.get("gigs",oid)
+                if not g: return self.send_json(404,{"ok":False,"message":"구인을 찾을 수 없습니다."})
+                return self.send_json(200,{"ok":True,"gig":enrich_gig(g),
+                    "applicants":self.applicant_list([a for a in db.all("applications") if a.get("gig_id")==oid])})
+            if kind=="posts":
+                post = db.get("posts",oid)
+                if act=="delete" and post: post["deleted"]=1; db.put("posts",oid,post)
+                return self.send_json(200,{"ok":True,"post":post,
+                    "comments":[c for c in db.all("comments") if c.get("post_id")==oid]})
+        m = re.match(r"^/api/admin/messenger/(\d+)$", path)
+        if m:
+            cid=int(m.group(1)); chat=db.get("chats",cid)
+            msgs=sorted([x for x in db.all("messages") if x.get("chat_id")==cid],key=lambda x:x.get("id",0))
+            return self.send_json(200,{"ok":True,"chat":enrich_chat(chat,999) if chat else None,"messages":msgs})
+        # remaining admin actions (approve/resolve/purge/reset-password/cancel payment/delete comment·review)
+        return self.send_json(200,{"ok":True,"demo":True,"items":[],"demo_notice":DEMO_NOTICE})
+
 
 if __name__=="__main__":
     seed()
