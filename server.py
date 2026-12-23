@@ -440,6 +440,12 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mimetypes.guess_type(fp)[0] or "text/html")
         self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body)
 
+    def session_cookie(self, user):
+        token = secrets.token_urlsafe(32)
+        db.put("sessions", hashlib.sha256(token.encode()).hexdigest(), {"user_id":user["id"],"created_at":now()})
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto")=="https" else ""
+        return f"session={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800{secure}"
+
     def login(self, data):
         phone = str(data.get("phone","")).strip(); pw = str(data.get("password",""))
         portal = data.get("portal","guardian")
@@ -448,10 +454,7 @@ class H(BaseHTTPRequestHandler):
         user = next((x for x in db.all("users") if x.get("phone")==phone), None)
         if not user or not check_pw(pw, user.get("password","")):
             return self.send_json(401,{"ok":False,"message":"휴대폰번호 또는 비밀번호가 올바르지 않습니다."})
-        token = secrets.token_urlsafe(32)
-        db.put("sessions", hashlib.sha256(token.encode()).hexdigest(), {"user_id":user["id"],"created_at":now()})
-        secure = "; Secure" if self.headers.get("X-Forwarded-Proto")=="https" else ""
-        cookie = f"session={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800{secure}"
+        cookie = self.session_cookie(user)
         redirect = {"admin":"/admin","manager":"/manager"}.get(user.get("role"),"/")
         return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"redirect":redirect,"user":public_user(user)},cookie=cookie)
 
@@ -463,10 +466,16 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(409,{"ok":False,"message":"이미 가입된 번호입니다."})
         uid = db.next_id("users")
         user = {"id":uid,"role":data.get("portal","guardian"),"portal":data.get("portal","guardian"),
+                "account_type":data.get("account_type","self"),
+                "guardian_name":data.get("guardian_name"),"guardian_phone":data.get("guardian_phone"),
+                "marketing":1 if data.get("marketing") else 0,
                 "name":data.get("name","회원"),"phone":phone,"email":data.get("email",""),
                 "status":"active","created_at":now(),"password":hash_pw(str(data["password"]))}
         db.put("users",uid,user)
-        return self.send_json(201,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"user":public_user(user)})
+        # 가입 직후 자동 로그인: 세션 쿠키 발급 (카드등록 등 다음 단계가 로그인 상태로 이어짐)
+        cookie = self.session_cookie(user)
+        redirect = "/manager" if user.get("role")=="manager" else "/"
+        return self.send_json(201,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"redirect":redirect,"user":public_user(user)},cookie=cookie)
 
     def api(self, method, path, qs, data, u):
         seg = [s for s in path.split("/") if s]
