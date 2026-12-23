@@ -2,13 +2,14 @@
 """protector v2 rebuilt backend. Stdlib only; SQLite or Postgres (DATABASE_URL)."""
 import os, json, sqlite3, hashlib, secrets, re, mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, urlencode
+import urllib.request, urllib.error, time as _time
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DEMO_NOTICE = "체험용 데모입니다. 실제 결제·본인인증·문자/알림톡 발송·119 신고는 외부로 전송되지 않습니다."
 # Integration placeholders: set PG_API_KEY / PASS_API_KEY / SMS_API_KEY to enable real providers later.
-INTEGRATIONS = {k: bool(os.environ.get(k)) for k in ("PG_API_KEY","PASS_API_KEY","SMS_API_KEY")}
+INTEGRATIONS = {k: bool(os.environ.get(k)) for k in ("PG_API_KEY","PASS_API_KEY","SMS_API_KEY","KAKAO_REST_API_KEY")}
 
 # ---------- storage: JSON documents in one table (SQLite or Postgres) ----------
 class DB:
@@ -58,7 +59,7 @@ def check_pw(pw, stored):
 
 def sanitize(u):
     if not u: return None
-    return {k:v for k,v in u.items() if k not in ("password","password_hash","pw")}
+    return {k:v for k,v in u.items() if k not in ("password","password_hash","pw","kakao_id")}
 
 def seed():
     seeds = [
@@ -167,24 +168,31 @@ def send_sms(phone_digits, code):
 STATUS_LABEL = {"received":"접수","requested":"접수","matched":"도우미 확정","accepted":"도우미 확정",
  "in_progress":"동행 중","active":"동행 중","completed":"완료","cancelled":"취소","canceled":"취소","pending":"승인대기"}
 
+CREDENTIAL_LABELS = {"verified":"확인완료","pending":"확인중","unverified":"미확인"}
+def _cred_status(v):
+    return v if v in CREDENTIAL_LABELS else "unverified"
 def manager_profile(u):
     if not u: return None
     p = u.get("profile") or {}
+    cs = _cred_status(p.get("credential_status"))
+    ins = _cred_status(p.get("insurance_status"))
     base = {"id":u["id"],"name":u.get("name","매니저"),"activity_name":p.get("activity_name",f"{u.get('name','매니저')} 매니저"),
-     "approved":p.get("approved",u.get("status")=="active"),"career_years":p.get("career_years",u.get("career_years",3)),
-     "careers":p.get("careers",[{"title":"온정케어","start":"2021-01","end":None,"current":True}]),
-     "certs":p.get("certs",["간병인 교육 이수","응급처치 자격"]),
-     "credential_checked_at":p.get("credential_checked_at","2026-12-18"),"credential_is_demo":True,
-     "credential_label":p.get("credential_label","확인됨"),"credential_note":None,
-     "credential_status":p.get("credential_status","verified"),
-     "educations":p.get("educations",[{"school":"서울사이버대학교","major":"케어복지학과","start":"2015-03","end":"2019-02"}]),
-     "grade":p.get("grade","베스트"),"insurance_checked_at":p.get("insurance_checked_at","2026-12-18"),
-     "insurance_company":p.get("insurance_company","삼성화재 간병인배상(체험용)"),"insurance_is_demo":True,
-     "insurance_label":p.get("insurance_label","체험용·가입 확인됨"),"insurance_status":p.get("insurance_status","verified"),
-     "intro":p.get("intro","온정과 전문성으로 여러분의 소중한 가족을 모시겠습니다."),"penalty":p.get("penalty",0),
-     "phone":p.get("phone_masked","010-3333-****"),"photo":None,"rating":p.get("rating",u.get("rating",4.8)),
-     "region":p.get("region","서울 관악구"),"review_count":p.get("review_count",41),
-     "title":p.get("title","온정케어 · 간병인")}
+     "approved":p.get("approved",u.get("status")=="active"),"career_years":p.get("career_years",u.get("career_years",0)),
+     "careers":p.get("careers",[]),
+     "certs":p.get("certs",[]),
+     "credential_checked_at":p.get("credential_checked_at") if cs=="verified" else None,
+     "credential_is_demo":bool(p.get("credential_is_demo")),
+     "credential_label":CREDENTIAL_LABELS[cs],"credential_note":p.get("credential_note"),
+     "credential_status":cs,
+     "educations":p.get("educations",[]),
+     "grade":p.get("grade","일반"),"insurance_checked_at":p.get("insurance_checked_at") if ins=="verified" else None,
+     "insurance_company":p.get("insurance_company") if ins=="verified" else None,
+     "insurance_is_demo":bool(p.get("insurance_is_demo")),
+     "insurance_label":CREDENTIAL_LABELS[ins],"insurance_status":ins,
+     "intro":p.get("intro",""),"penalty":p.get("penalty",0),
+     "phone":p.get("phone_masked",""),"photo":None,"rating":p.get("rating",u.get("rating",0)),
+     "region":p.get("region",""),"review_count":p.get("review_count",0),
+     "title":p.get("title","")}
     return base
 
 def public_user(u):
@@ -193,6 +201,8 @@ def public_user(u):
     out.setdefault("account_type", "manager" if u.get("role")=="manager" else "self")
     out.setdefault("guardian_name", None); out.setdefault("guardian_phone", None)
     out.setdefault("invite_code", None); out.setdefault("marketing", 0); out.setdefault("email","")
+    out["kakao_linked"] = bool(u.get("kakao_id"))
+    out["auth_provider"] = u.get("auth_provider") or ("kakao" if u.get("kakao_id") else "phone")
     out["verified"] = bool(u.get("verified")); out.setdefault("verified_at", None)
     out["verified_demo"] = bool(u.get("verified_demo")) if u.get("verified") else False
     out["verified_label"] = ("본인인증 완료" + (" (체험용)" if out["verified_demo"] else "")) if out["verified"] else "본인인증 미완료"
@@ -334,11 +344,11 @@ def seed_demo():
     today = date.today()
     def d(off): return (today+_td(days=off)).isoformat()
     managers = [
-        (2,"윤지영","010-2222-3333","yoon@protector.kr",{"activity_name":"윤지영 매니저","career_years":4,"rating":4.3,"review_count":23,"region":"서울 강남구","grade":"프로","title":"더효도케어 · 요양보호사","certs":["요양보호사 1급","사회복지사 2급"],"intro":"부모님처럼 모시겠습니다."}),
-        (3,"김미희","010-3333-4444","kim@protector.kr",{"activity_name":"김미희 매니저","career_years":6,"rating":4.8,"review_count":41,"region":"서울 관악구"}),
-        (4,"박정호","010-4444-5555","parkjh@protector.kr",{"activity_name":"박정호 매니저","career_years":3,"rating":4.6,"review_count":18,"region":"서울 서초구","grade":"프로"}),
-        (5,"김수원","010-5555-6666","kimsw@protector.kr",{"activity_name":"김수원 매니저","career_years":2,"rating":4.1,"review_count":7,"region":"서울 송파구","grade":"일반","credential_status":"unverified","credential_label":"체험용·미확인","insurance_status":"unverified","insurance_label":"체험용·미확인"}),
-        (9,"박선영","010-8888-1212","park@protector.kr",{"activity_name":"박선영 매니저","career_years":1,"rating":0,"review_count":0,"region":"인천","grade":"일반","approved":False,"credential_status":"unverified","credential_label":"체험용·미확인","insurance_status":"unverified","insurance_label":"체험용·미확인"}),
+        (2,"윤지영","010-2222-3333","yoon@protector.kr",{"activity_name":"윤지영 매니저","career_years":4,"rating":4.3,"review_count":23,"region":"서울 강남구","grade":"프로","title":"더효도케어 · 요양보호사","certs":["요양보호사 1급","사회복지사 2급"],"intro":"부모님처럼 모시겠습니다.","credential_status":"verified","credential_is_demo":True,"credential_checked_at":"2026-12-18","insurance_status":"verified","insurance_is_demo":True,"insurance_checked_at":"2026-12-18","insurance_company":"삼성화재 간병인배상(체험용)"}),
+        (3,"김미희","010-3333-4444","kim@protector.kr",{"activity_name":"김미희 매니저","career_years":6,"rating":4.8,"review_count":41,"region":"서울 관악구","grade":"베스트","certs":["간병인 교육 이수","응급처치 자격"],"credential_status":"verified","credential_is_demo":True,"credential_checked_at":"2026-12-18","insurance_status":"verified","insurance_is_demo":True,"insurance_checked_at":"2026-12-18","insurance_company":"삼성화재 간병인배상(체험용)"}),
+        (4,"박정호","010-4444-5555","parkjh@protector.kr",{"activity_name":"박정호 매니저","career_years":3,"rating":4.6,"review_count":18,"region":"서울 서초구","grade":"프로","credential_status":"pending","credential_is_demo":True,"insurance_status":"pending","insurance_is_demo":True}),
+        (5,"김수원","010-5555-6666","kimsw@protector.kr",{"activity_name":"김수원 매니저","career_years":2,"rating":4.1,"review_count":7,"region":"서울 송파구","grade":"일반","credential_status":"unverified","credential_is_demo":True,"insurance_status":"unverified","insurance_is_demo":True}),
+        (9,"박선영","010-8888-1212","park@protector.kr",{"activity_name":"박선영 매니저","career_years":1,"rating":0,"review_count":0,"region":"인천","grade":"일반","approved":False,"credential_status":"unverified","credential_is_demo":True,"insurance_status":"unverified","insurance_is_demo":True}),
     ]
     for uid,name,phone,email,prof in managers:
         if not db.get("users",uid):
@@ -408,6 +418,64 @@ def seed_demo():
             for it in items: db.put(coll,it["id"],it)
 
 
+
+# ---------- 신뢰 정보 (계약 없이 정직하게 공개 가능한 범위) ----------
+def _env_or_pending(key):
+    v = (os.environ.get(key) or "").strip()
+    return {"value": v or None, "status": "registered" if v else "pending",
+            "label": v if v else "준비 중 (사업자등록 후 공개)"}
+def trust_info():
+    q = quote()
+    return {"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,
+     "service":{"name":"프로텍터","summary":"병원동행·간병 매니저 매칭 서비스",
+       "description":"보호자가 앱으로 병원동행·간병을 예약하면 매니저가 일감을 확인하고 수락하는 중개 플랫폼입니다. 의료행위를 제공하지 않으며, 매니저는 진단·치료·투약 지시를 할 수 없습니다.",
+       "status":"체험판 운영 중 — 실제 예약·결제는 정식 서비스 개시 후 가능합니다."},
+     "operator":{"business_name":_env_or_pending("OPERATOR_BUSINESS_NAME"),
+       "representative":_env_or_pending("OPERATOR_REPRESENTATIVE"),
+       "business_number":_env_or_pending("OPERATOR_BUSINESS_NUMBER"),
+       "address":_env_or_pending("OPERATOR_ADDRESS"),
+       "note":"사업자등록 전이라 운영자 정보를 공개할 수 없습니다. 등록이 완료되면 이 화면에 상호·대표자·사업자등록번호·주소를 공개합니다."},
+     "manager_verification":{"steps":[
+        "1. 매니저 회원가입 후 자격증·경력 정보 입력",
+        "2. 운영자가 자격증 사본과 경력을 수기로 확인",
+        "3. 확인 결과에 따라 프로필 배지가 미확인 → 확인중 → 확인완료로 바뀜",
+        "4. 확인완료 배지가 없는 매니저는 자격이 검증되지 않은 상태임"],
+       "badge_labels":CREDENTIAL_LABELS,
+       "note":"배지는 운영자 수기 확인 결과입니다. 체험판의 예시 매니저 배지는 체험용 표시가 함께 붙습니다."},
+     "pricing":{"base_fare":q["base_fare"],"base_hours":3,"hourly_rate":q["hourly_rate"],
+       "per_km":q["per_km"],"wheelchair_fee":5000,"is_demo":True,
+       "note":"체험판 모의 요금입니다. 실제 결제는 이루어지지 않으며, 확정 요금은 정식 서비스 시 안내합니다.",
+       "refund_policy":[{"when":"예약 시작 24시간 전 이상 취소","refund_rate":1.0},
+                        {"when":"시작 12시간 전 이상 ~ 24시간 전 미만 취소","refund_rate":0.5},
+                        {"when":"시작 12시간 전 미만 취소","refund_rate":0.0},
+                        {"when":"매니저 노쇼·회사 사정 취소","refund_rate":1.0}]},
+     "support":{"email":_env_or_pending("SUPPORT_EMAIL"),"phone":_env_or_pending("SUPPORT_PHONE"),
+       "hours":"평일 9:30 ~ 17:00 (체험판: 앱 내 1:1 문의)",
+       "note":"정식 고객센터 연락처는 사업자등록 후 공개합니다. 지금은 앱 내 고객센터 1:1 문의를 이용해주세요."},
+     "safety":{"sos_demo":True,
+       "rules":["SOS 버튼은 체험용입니다. 119로 자동 신고되지 않으니 응급 상황에서는 직접 119에 전화하세요.",
+                "매니저와 플랫폼 밖에서 직접 거래하지 마세요. 분쟁 시 도움을 드릴 수 없습니다.",
+                "환자 정보는 매칭된 매니저에게만, 예약 이행에 필요한 범위만 제공됩니다.",
+                "자격 확인완료 배지가 없는 매니저는 자격이 검증되지 않았습니다."],
+       "identity_note":"카카오 로그인은 카카오 계정 확인일 뿐 실명 본인인증이 아닙니다. 본인인증은 별도 절차로 진행됩니다."},
+     "kakao_login":{"enabled":bool(os.environ.get("KAKAO_REST_API_KEY")),
+       "label":"카카오 로그인" if os.environ.get("KAKAO_REST_API_KEY") else "카카오 로그인 준비 중"}}
+
+# ---------- 카카오 로그인 (OAuth, 계약 불필요 · 개발자 앱 키만 필요) ----------
+KAKAO_STATE_TTL = 600
+def kakao_redirect_uri(headers):
+    env = (os.environ.get("KAKAO_REDIRECT_URI") or "").strip()
+    if env: return env
+    proto = headers.get("X-Forwarded-Proto") or "http"
+    host = headers.get("Host") or "localhost"
+    return f"{proto}://{host}/api/auth/kakao/callback"
+def kakao_http(url, data=None, token=None):
+    req = urllib.request.Request(url, data=urlencode(data).encode() if data else None,
+        headers={"Content-Type":"application/x-www-form-urlencoded",
+                 **({"Authorization":f"Bearer {token}"} if token else {})})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read() or b"{}")
+
 class H(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def send_json(self, code, obj, cookie=None):
@@ -417,6 +485,11 @@ class H(BaseHTTPRequestHandler):
         if cookie: self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", str(len(body))); self.end_headers()
         self.wfile.write(body)
+    def send_redirect(self, location, cookie=None):
+        self.send_response(302)
+        self.send_header("Location", location)
+        if cookie: self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length","0"); self.end_headers()
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         if not n: return {}
@@ -458,6 +531,12 @@ class H(BaseHTTPRequestHandler):
             item = next((t for t in terms_list() if str(t.get("id"))==m.group(1)), None)
             if not item: return self.send_json(404,{"ok":False,"message":"찾을 수 없습니다."})
             return self.send_json(200,{"ok":True,"term":item,"draft_notice":TERMS_DRAFT_NOTICE})
+        if path=="/api/trust" and method=="GET": return self.send_json(200, trust_info())
+        if path=="/api/auth/kakao/status" and method=="GET":
+            return self.send_json(200,{"ok":True,"enabled":bool(os.environ.get("KAKAO_REST_API_KEY")),
+                "label":"카카오로 로그인" if os.environ.get("KAKAO_REST_API_KEY") else "카카오 로그인 준비 중"})
+        if path=="/api/auth/kakao" and method=="GET": return self.kakao_start(qs)
+        if path=="/api/auth/kakao/callback" and method=="GET": return self.kakao_callback(qs)
         if path=="/api/auth/phone/send" and method=="POST": return self.phone_send(data)
         if path=="/api/auth/phone/verify" and method=="POST": return self.phone_verify(data)
         if path=="/api/auth/reset-password" and method=="POST": return self.reset_password(data)
@@ -513,6 +592,65 @@ class H(BaseHTTPRequestHandler):
         cookie = self.session_cookie(user)
         redirect = {"admin":"/admin","manager":"/manager"}.get(user.get("role"),"/")
         return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"redirect":redirect,"user":public_user(user)},cookie=cookie)
+
+    def kakao_start(self, qs):
+        portal = qs.get("portal") if qs.get("portal") in ("guardian","manager") else "guardian"
+        home = "/manager" if portal=="manager" else "/"
+        key = os.environ.get("KAKAO_REST_API_KEY")
+        if not key:  # 키 없으면 가짜 로그인 금지: 준비 중 안내로 되돌림
+            return self.send_redirect(f"{home}?kakao=not_ready#/login")
+        state = secrets.token_urlsafe(24)
+        me = self.session_user()
+        db.put("oauth_states", hashlib.sha256(state.encode()).hexdigest(),
+               {"portal":portal,"link_user_id":me["id"] if me else None,
+                "expires_ts":_time.time()+KAKAO_STATE_TTL,"used":False})
+        params = {"client_id":key,"redirect_uri":kakao_redirect_uri(self.headers),
+                  "response_type":"code","state":state,"scope":"profile_nickname"}
+        return self.send_redirect("https://kauth.kakao.com/oauth/authorize?" + urlencode(params))
+
+    def kakao_callback(self, qs):
+        code, state = qs.get("code"), qs.get("state")
+        rec = db.get("oauth_states", hashlib.sha256(str(state).encode()).hexdigest()) if state else None
+        portal = (rec or {}).get("portal","guardian")
+        home = "/manager" if portal=="manager" else "/"
+        def fail(reason):
+            return self.send_redirect(f"{home}?kakao={reason}#/login")
+        if not os.environ.get("KAKAO_REST_API_KEY"): return fail("not_ready")
+        if not code or not rec or rec.get("used") or _time.time() > rec.get("expires_ts",0):
+            return fail("error")
+        rec["used"] = True
+        db.put("oauth_states", hashlib.sha256(str(state).encode()).hexdigest(), rec)
+        try:
+            tok_data = {"grant_type":"authorization_code","client_id":os.environ["KAKAO_REST_API_KEY"],
+                        "redirect_uri":kakao_redirect_uri(self.headers),"code":code}
+            if os.environ.get("KAKAO_CLIENT_SECRET"):
+                tok_data["client_secret"] = os.environ["KAKAO_CLIENT_SECRET"]
+            tok = kakao_http("https://kauth.kakao.com/oauth/token", tok_data)
+            me_info = kakao_http("https://kapi.kakao.com/v2/user/me", token=tok["access_token"])
+        except Exception:
+            return fail("error")
+        kakao_id = str(me_info.get("id") or "")
+        if not kakao_id: return fail("error")
+        nickname = ((me_info.get("kakao_account") or {}).get("profile") or {}).get("nickname") or "카카오 회원"
+        email = (me_info.get("kakao_account") or {}).get("email") or ""
+        user = next((x for x in db.all("users") if str(x.get("kakao_id") or "")==kakao_id), None)
+        link_id = rec.get("link_user_id")
+        if link_id and (not user or user["id"]==link_id):
+            user = db.get("users", link_id) or user
+            if user:
+                user["kakao_id"] = kakao_id; db.put("users", user["id"], user)
+                return self.send_redirect(f"{home}?kakao=linked#/account", cookie=self.session_cookie(user))
+        if not user:
+            uid = db.next_id("users")
+            user = {"id":uid,"role":portal,"portal":portal,"account_type":"manager" if portal=="manager" else "self",
+                    "name":nickname,"phone":"","email":email,"kakao_id":kakao_id,"auth_provider":"kakao",
+                    "status":"pending" if portal=="manager" else "active","marketing":0,
+                    "guardian_name":None,"guardian_phone":None,"invite_code":None,
+                    "verified":False,  # 카카오 로그인은 실명 본인인증이 아님
+                    "password":hash_pw(secrets.token_urlsafe(24)),"created_at":now()}
+            db.put("users", uid, user)
+        dest = "/manager#/main" if user.get("role")=="manager" else "/#/main"
+        return self.send_redirect(dest, cookie=self.session_cookie(user))
 
     def phone_send(self, data):
         import time as _t
@@ -642,7 +780,12 @@ class H(BaseHTTPRequestHandler):
             out["patients"]=[enrich_patient(p) for p in db.all("patients") if p.get("guardian_id")==uid]
             return self.send_json(200,{"ok":True,"user":out,"demo":DEMO_OBJ})
         if path=="/api/me/sns":
-            return self.send_json(200,{"ok":True,"demo":True,"sns":{data.get("provider","google"):bool(data.get("connect"))}})
+            return self.send_json(400,{"ok":False,"message":"지원하지 않는 연결 방식입니다. 카카오 연결은 계정관리에서 진행해주세요."})
+        if path=="/api/me/kakao/disconnect" and method=="POST":
+            if u.get("auth_provider")=="kakao" and not u.get("phone"):
+                return self.send_json(400,{"ok":False,"message":"카카오로 가입한 계정은 연결을 해제하면 로그인할 수 없습니다."})
+            u.pop("kakao_id", None); db.put("users", u["id"], u)
+            return self.send_json(200,{"ok":True,"user":public_user(u)})
         if path=="/api/me/deactivate":
             return self.send_json(200,{"ok":True,"demo":True,"message":"체험용: 실제 탈퇴 처리는 하지 않았습니다."})
         if path=="/api/main":
@@ -1157,8 +1300,10 @@ class H(BaseHTTPRequestHandler):
                     target["status"]=data.get("status",target.get("status")); db.put("users",oid,target)
                 if act in ("verify","insurance"):
                     prof=dict(target.get("profile") or {})
-                    if act=="verify": prof["credential_status"]="verified"; prof["credential_label"]="확인됨"
-                    else: prof["insurance_status"]="verified"; prof["insurance_label"]="체험용·가입 확인됨"
+                    if act=="verify":
+                        prof["credential_status"]="verified"; prof["credential_checked_at"]=now()[:10]; prof["credential_is_demo"]=False
+                    else:
+                        prof["insurance_status"]="verified"; prof["insurance_checked_at"]=now()[:10]; prof["insurance_is_demo"]=False
                     target["profile"]=prof; db.put("users",oid,target)
                 return self.send_json(200,{"ok":True,"member":public_user(target),"manager":public_user(target),"user":public_user(target)})
             if kind in ("bookings","live"):
