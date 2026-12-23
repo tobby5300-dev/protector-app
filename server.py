@@ -121,6 +121,49 @@ DEMO_FEATURES = {
  "sos":{"demo":True,"external_dispatch":False,"label":"체험용 · SOS는 수신자 앱 알림만 기록 (119 자동 신고 없음)"},
  "storage":{"demo":True,"label":"체험용 · 서버 DB에만 저장"}}
 DEMO_OBJ = {"badge_text":"체험용","demo_mode":True,"demo_notice":DEMO_NOTICE,"features":DEMO_FEATURES}
+
+# ---------- launch-pack 약관·정책 초안 (실서비스 전 변호사 검토 필요) ----------
+TERMS_DRAFT_NOTICE = "초안입니다. 실제 서비스 개시 전 변호사 검토가 필요합니다."
+TERMS_DOCS = [
+ {"id":1,"title":"이용약관","type":"service","version":"0.1-초안","visible":1,
+  "body":"[초안] 실제 서비스 개시 전 변호사 검토가 필요합니다.\n\n1. 목적\n프로텍터(이하 \"회사\")가 제공하는 병원동행·간병 매칭 서비스의 이용 조건을 정합니다.\n\n2. 서비스 성격\n회사는 보호자와 매니저를 연결하는 중개 플랫폼이며, 의료행위를 제공하지 않습니다. 매니저는 의료인이 아니며 진단·치료·투약 지시를 할 수 없습니다.\n\n3. 회원\n만 19세 이상 가입할 수 있습니다. 허위 정보로 가입하면 이용이 제한될 수 있습니다.\n\n4. 예약·매칭\n보호자의 예약 신청 후 매니저가 수락하면 매칭이 확정됩니다. 매칭 전 취소는 자유롭습니다.\n\n5. 금지행위\n플랫폼 밖 직접 거래 유도, 허위 예약, 매니저·환자에 대한 폭언·성희롱, 개인정보 무단 수집을 금지합니다.\n\n6. 책임 제한\n천재지변, 병원 사정 등 회사의 귀책이 아닌 사유로 인한 지연·취소에 대해 회사는 책임을 지지 않습니다. 단, 고의·중과실은 제외합니다.\n\n7. 분쟁\n협의로 해결하는 것을 우선하며, 협의가 안 되면 관할 법원은 회사 소재지 법원으로 합니다."},
+ {"id":2,"title":"개인정보처리방침","type":"privacy","version":"0.1-초안","visible":1,
+  "body":"[초안] 실제 서비스 개시 전 변호사 검토가 필요합니다.\n\n■ 수집 항목\n이름, 휴대폰번호, 환자 정보(성별·연령대·거동 상태·병원명·진료 일정), 예약 내역, 채팅 내용\n\n■ 수집 목적\n매칭, 예약 이행, 고객 상담, 분쟁 대응\n\n■ 보유 기간\n회원 탈퇴 시 지체 없이 파기합니다. 단, 전자상거래법 등 관련 법령에 따라 계약·결제 기록은 5년, 소비자 불만 기록은 3년 보관합니다.\n\n■ 제3자 제공\n매칭된 매니저에게 예약 이행에 필요한 범위만 제공합니다(환자 이름·병원·일정·주의사항).\n\n■ 민감정보\n건강 관련 정보는 별도 동의 후 수집하며, 목적 외로 사용하지 않습니다.\n\n■ 이용자 권리\n개인정보 열람·정정·삭제·처리정지를 요청할 수 있습니다. (운영자 연락처는 정식 서비스 시 기재)\n\n■ 안전조치\n비밀번호 암호화 저장, 접근 권한 분리, 접속 기록 보관을 적용합니다."},
+ {"id":3,"title":"개인정보 제3자 제공 동의","type":"third_party","version":"0.1-초안","visible":1,
+  "body":"[초안] 실제 서비스 개시 전 변호사 검토가 필요합니다.\n\n예약 이행(병원동행·간병 매칭)을 위해 아래 정보를 매칭된 매니저에게 제공합니다.\n\n■ 제공받는 자: 매칭이 확정된 매니저\n■ 제공 항목: 환자 이름, 병원명, 진료 일정, 거동 상태·주의사항 등 예약 이행에 필요한 정보\n■ 제공 목적: 병원동행·간병 예약 이행\n■ 보유·이용 기간: 예약 완료 후 지체 없이 파기 (관련 법령상 보관 의무가 있는 경우 그 기간까지)\n\n동의를 거부할 수 있으나, 거부 시 매칭 서비스를 이용할 수 없습니다."},
+ {"id":4,"title":"취소·환불 규정","type":"refund","version":"0.1-초안","visible":1,
+  "body":"[초안] 실제 서비스 개시 전 변호사 검토가 필요합니다.\n\n■ 보호자 취소 시 환불\n- 예약 시작 24시간 전 이상 취소: 100% 환불 (24시간 전 정각 포함)\n- 시작 12시간 전 이상 ~ 24시간 전 미만 취소: 50% 환불 (12시간 전 정각 포함)\n- 시작 12시간 전 미만 취소: 환불 없음 (매니저 일정 확보 비용)\n\n■ 회사·매니저 사정 취소\n- 매니저 노쇼·회사 사정으로 취소된 경우: 100% 환불 + 재매칭 우선 진행\n\n■ 경계 기준\n취소 접수 시각을 기준으로, 예약 시작 시각까지 남은 시간으로 판정합니다."},
+]
+def terms_list():
+    """DB에 저장된 약관 중 초안 본문이 비어 있거나 체험용 자리표시인 항목은 launch-pack 초안으로 채운다."""
+    out = []
+    for doc in TERMS_DOCS:
+        cur = db.get("terms", doc["id"])
+        if not cur or str(cur.get("body","")).startswith("체험용"):
+            cur = {**doc, "created_at": (cur or {}).get("created_at") or now()}
+            db.put("terms", doc["id"], cur)
+        out.append(cur)
+    # 관리자가 추가한 다른 약관도 함께 노출
+    known = {d["id"] for d in TERMS_DOCS}
+    out += [t for t in db.all("terms") if t.get("id") not in known]
+    return sorted(out, key=lambda t: t.get("id", 0))
+
+# ---------- 휴대폰 본인인증 (인증번호) ----------
+PHONE_CODE_TTL = 180          # 인증번호 유효시간(초)
+PHONE_CODE_MAX_ATTEMPTS = 5   # 코드 입력 시도 제한
+PHONE_TOKEN_TTL = 1800        # 인증 완료 토큰 유효시간(초, 가입/비밀번호 재설정용)
+def norm_phone(v):
+    return re.sub(r"\D", "", str(v or ""))
+def send_sms(phone_digits, code):
+    """실제 SMS 발송 연동 지점.
+
+    SMS_API_KEY 환경변수가 설정되면 여기로 들어온다. 정식 서비스에서는
+    계약한 문자 발송 업체(예: 알리고·NHN Cloud SMS·Twilio 등)의 API를
+    이 함수 안에서 호출하도록 구현하고, 발송 실패 시 예외를 던진다.
+    업체 계약 전에는 키를 설정하지 않는다 — 키가 없으면 체험용으로
+    인증번호를 화면에 표시한다.
+    """
+    raise NotImplementedError("SMS 발송 업체 연동이 아직 구현되지 않았습니다. SMS_API_KEY를 해제하면 체험용으로 동작합니다.")
 STATUS_LABEL = {"received":"접수","requested":"접수","matched":"도우미 확정","accepted":"도우미 확정",
  "in_progress":"동행 중","active":"동행 중","completed":"완료","cancelled":"취소","canceled":"취소","pending":"승인대기"}
 
@@ -150,6 +193,9 @@ def public_user(u):
     out.setdefault("account_type", "manager" if u.get("role")=="manager" else "self")
     out.setdefault("guardian_name", None); out.setdefault("guardian_phone", None)
     out.setdefault("invite_code", None); out.setdefault("marketing", 0); out.setdefault("email","")
+    out["verified"] = bool(u.get("verified")); out.setdefault("verified_at", None)
+    out["verified_demo"] = bool(u.get("verified_demo")) if u.get("verified") else False
+    out["verified_label"] = ("본인인증 완료" + (" (체험용)" if out["verified_demo"] else "")) if out["verified"] else "본인인증 미완료"
     out["demo_mode"] = True; out["demo_notice"] = DEMO_NOTICE
     out["status_label"] = {"active":"정상","pending":"승인대기","withdrawn":"탈퇴","suspended":"정지"}.get(u.get("status"),"정상")
     out["type_label"] = {"center":"센터","guardian":"보호자","self":"본인","manager":"매니저"}.get(out.get("account_type"),"보호자")
@@ -350,8 +396,7 @@ def seed_demo():
      "faqs":[{"id":1,"question":"병원동행은 어떻게 예약하나요?","answer":"보호자 화면에서 출발지·병원·날짜를 고르면 매니저가 배정됩니다. (체험용)","visible":1,"created_at":now()},
              {"id":2,"question":"취소하면 환불되나요?","answer":"24시간 전 100%, 12~24시간 50% 환불 기준을 체험용으로 보여줍니다.","visible":1,"created_at":now()}],
      "notices":[{"id":1,"title":"protector 체험판 안내","body":"실제 결제·본인인증·119 신고는 이루어지지 않는 체험판입니다.","views":341,"visible":1,"attachment":None,"created_at":now()}],
-     "terms":[{"id":1,"title":"이용약관","type":"service","version":"1.0","body":"체험용 약관입니다.","visible":1,"created_at":now()},
-              {"id":2,"title":"개인정보처리방침","type":"privacy","version":"1.0","body":"체험용 개인정보처리방침입니다.","visible":1,"created_at":now()}],
+     "terms":[{**t,"created_at":now()} for t in TERMS_DOCS],
      "cards":[{"id":1,"user_id":1,"brand":"롯데카드","card_type":"개인","last4":"1234","number":"123123*****123*","exp":"10/28","is_default":1,"created_at":now()}],
      "coupons":[{"id":1,"user_id":1,"code":"WELCOME","title":"첫 예약 5,000원 할인","discount_type":"amount","discount_value":5000,"min_amount":30000,"used":0,"used_booking_id":None,"expires_at":d(30),"created_at":now()}],
      "posts":[{"id":1,"user_id":1,"author_name":"홍길동","role":"guardian","category":"병원동행","sub_category":"후기","title":"부모님 병원동행 후기","body":"매니저님이 친절하셨어요.","likes":87,"dislikes":3,"views":121,"comment_count":1,"deleted":0,"created_at":now()}],
@@ -405,7 +450,18 @@ class H(BaseHTTPRequestHandler):
         if path=="/api/auth/signup" and method=="POST": return self.signup(data)
         if path=="/api/auth/logout" and method=="POST":
             return self.send_json(200,{"ok":True},cookie="session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0")
-        if path in ("/api/auth/verify","/api/auth/find-password","/api/auth/reset-password"):
+        if path=="/api/terms" and method=="GET":  # 약관은 비로그인(가입 전)에도 열람 가능
+            items = terms_list()
+            return self.send_json(200,{"ok":True,"terms":items,"items":items,"draft_notice":TERMS_DRAFT_NOTICE})
+        m = re.match(r"^/api/terms/(\d+)$", path)
+        if m and method=="GET":
+            item = next((t for t in terms_list() if str(t.get("id"))==m.group(1)), None)
+            if not item: return self.send_json(404,{"ok":False,"message":"찾을 수 없습니다."})
+            return self.send_json(200,{"ok":True,"term":item,"draft_notice":TERMS_DRAFT_NOTICE})
+        if path=="/api/auth/phone/send" and method=="POST": return self.phone_send(data)
+        if path=="/api/auth/phone/verify" and method=="POST": return self.phone_verify(data)
+        if path=="/api/auth/reset-password" and method=="POST": return self.reset_password(data)
+        if path in ("/api/auth/verify","/api/auth/find-password"):
             return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"message":"체험용: 실제 문자/본인인증은 발송되지 않습니다."})
         if path=="/api/sos/meta":
             u0 = self.session_user()
@@ -458,6 +514,81 @@ class H(BaseHTTPRequestHandler):
         redirect = {"admin":"/admin","manager":"/manager"}.get(user.get("role"),"/")
         return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"redirect":redirect,"user":public_user(user)},cookie=cookie)
 
+    def phone_send(self, data):
+        import time as _t
+        digits = norm_phone(data.get("phone"))
+        if len(digits) < 10:
+            return self.send_json(400,{"ok":False,"message":"휴대폰번호를 정확히 입력해주세요."})
+        prev = db.get("phone_codes", digits)
+        if prev and not prev.get("used") and _t.time() - prev.get("sent_ts",0) < 10:
+            return self.send_json(429,{"ok":False,"message":"잠시 후 다시 요청해주세요."})
+        code = f"{secrets.randbelow(1000000):06d}"
+        demo = not os.environ.get("SMS_API_KEY")
+        if not demo:
+            try:
+                send_sms(digits, code)  # 실제 발송 연동 지점 (위 send_sms 참고)
+            except NotImplementedError as e:
+                return self.send_json(501,{"ok":False,"message":str(e)})
+            except Exception:
+                return self.send_json(502,{"ok":False,"message":"인증번호 발송에 실패했습니다."})
+        db.put("phone_codes", digits, {"phone":digits,"code_hash":hashlib.sha256(code.encode()).hexdigest(),
+            "sent_ts":_t.time(),"expires_ts":_t.time()+PHONE_CODE_TTL,"attempts":0,"used":False,"demo":demo})
+        out = {"ok":True,"demo":demo,"expires_in":PHONE_CODE_TTL,
+               "message":"인증번호를 발송했습니다." if not demo else "체험용 인증번호가 발급됐습니다. 실제 문자는 발송되지 않습니다."}
+        if demo: out["demo_code"] = code  # 체험용: 화면 표시용 (실연동 시 제거됨)
+        return self.send_json(200,out)
+
+    def phone_verify(self, data):
+        import time as _t
+        digits = norm_phone(data.get("phone")); code = str(data.get("code","")).strip()
+        rec = db.get("phone_codes", digits)
+        if not rec or rec.get("used"):
+            return self.send_json(400,{"ok":False,"message":"인증번호를 먼저 요청해주세요."})
+        if _t.time() > rec.get("expires_ts",0):
+            return self.send_json(400,{"ok":False,"message":"인증번호가 만료됐습니다. 다시 요청해주세요."})
+        if rec.get("attempts",0) >= PHONE_CODE_MAX_ATTEMPTS:
+            return self.send_json(429,{"ok":False,"message":"인증 시도 횟수를 초과했습니다. 인증번호를 다시 요청해주세요."})
+        if not secrets.compare_digest(hashlib.sha256(code.encode()).hexdigest(), rec.get("code_hash","")):
+            rec["attempts"] = rec.get("attempts",0)+1; db.put("phone_codes", digits, rec)
+            return self.send_json(400,{"ok":False,"message":"인증번호가 올바르지 않습니다."})
+        rec["used"] = True; db.put("phone_codes", digits, rec)
+        token = secrets.token_urlsafe(24)
+        db.put("phone_tokens", hashlib.sha256(token.encode()).hexdigest(),
+               {"phone":digits,"demo":bool(rec.get("demo")),"expires_ts":_t.time()+PHONE_TOKEN_TTL,"used":False})
+        out = {"ok":True,"demo":bool(rec.get("demo")),"verified":True,"phone":data.get("phone"),
+               "verify_token":token,
+               "message":"본인인증이 완료됐습니다." + (" (체험용)" if rec.get("demo") else "")}
+        u = self.session_user()  # 로그인 상태면 계정에 인증 완료 저장
+        if u:
+            u["verified"] = True; u["verified_at"] = now(); u["verified_demo"] = bool(rec.get("demo"))
+            u["verified_phone"] = data.get("phone"); db.put("users", u["id"], u)
+            out["user"] = public_user(u)
+        return self.send_json(200,out)
+
+    def consume_phone_token(self, token, phone):
+        """가입/비밀번호 재설정 시 인증 토큰 검증·소모. (demo 여부) 또는 None."""
+        import time as _t
+        if not token: return None
+        key = hashlib.sha256(str(token).encode()).hexdigest()
+        rec = db.get("phone_tokens", key)
+        if not rec or rec.get("used") or _t.time() > rec.get("expires_ts",0): return None
+        if rec.get("phone") != norm_phone(phone): return None
+        rec["used"] = True; db.put("phone_tokens", key, rec)
+        return bool(rec.get("demo"))
+
+    def reset_password(self, data):
+        phone = str(data.get("phone","")).strip(); pw = str(data.get("password",""))
+        if len(pw) < 6:
+            return self.send_json(400,{"ok":False,"message":"비밀번호는 6자 이상 입력해주세요."})
+        demo = self.consume_phone_token(data.get("verify_token"), phone)
+        if demo is None:
+            return self.send_json(400,{"ok":False,"message":"휴대폰 인증을 먼저 완료해주세요."})
+        user = next((x for x in db.all("users") if norm_phone(x.get("phone"))==norm_phone(phone)), None)
+        if not user:
+            return self.send_json(404,{"ok":False,"message":"가입된 번호가 없습니다."})
+        user["password"] = hash_pw(pw); db.put("users", user["id"], user)
+        return self.send_json(200,{"ok":True,"demo":demo,"message":"비밀번호가 변경되었습니다."})
+
     def signup(self, data):
         phone = str(data.get("phone","")).strip()
         if not phone or not data.get("password"):
@@ -471,6 +602,9 @@ class H(BaseHTTPRequestHandler):
                 "marketing":1 if data.get("marketing") else 0,
                 "name":data.get("name","회원"),"phone":phone,"email":data.get("email",""),
                 "status":"active","created_at":now(),"password":hash_pw(str(data["password"]))}
+        demo_v = self.consume_phone_token(data.get("phone_verify_token"), phone)
+        if demo_v is not None:
+            user.update({"verified":True,"verified_at":now(),"verified_demo":demo_v,"verified_phone":phone})
         db.put("users",uid,user)
         # 가입 직후 자동 로그인: 세션 쿠키 발급 (카드등록 등 다음 단계가 로그인 상태로 이어짐)
         cookie = self.session_cookie(user)
@@ -878,7 +1012,7 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200,{"ok":True,"reports":reps,"items":reps,"counts":{"today":0}})
         for coll,key in (("faqs","faqs"),("notices","notices"),("terms","terms")):
             if path==f"/api/{coll}":
-                items = db.all(coll)
+                items = terms_list() if coll=="terms" else db.all(coll)
                 return self.send_json(200,{"ok":True,key:items,"items":items})
             m = re.match(rf"^/api/{coll}/(\d+)$", path)
             if m:
