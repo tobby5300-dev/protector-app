@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: protector-app
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    envVars:
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: PG_API_KEY
+        sync: false
+      - key: PASS_API_KEY
+        sync: false
+      - key: SMS_API_KEY
+        sync: false

@@ -1,28 +1,33 @@
-# Protector (병원동행·간병 통합 앱) 배포 가이드
+# protector v2 (재구축)
 
-이 패키지 하나로 **GitHub Pages 무료 웹 배포**와 **Supabase 실시간 DB 연동**을 바로 시작할 수 있습니다.
+병원동행·간병인 매칭 보호자/매니저/관리자 체험판. 배포본 프론트엔드를 내려받아 백엔드를 새로 구현했다.
 
-## 포함된 파일
-- `index.html` : 보호자 앱 · 매니저 앱 · 관리자 웹 통합 프로토타입 (Supabase 실시간 동기화 내장)
-- `schema.sql` : Supabase SQL Editor에 1회 실행할 테이블/실시간 구독 생성 스크립트
-- `README.md` : 배포 및 연결 안내서
+## 실행
+```
+pip install -r requirements.txt
+ADMIN_PASSWORD='강한비밀번호' python server.py   # PORT 환경변수 지원
+```
+- 보호자 `/`, 매니저 `/manager`, 관리자 `/admin`
+- 체험 계정: 보호자 010-1234-1234/1234, 매니저 010-2222-3333/1234
+- **관리자 비밀번호는 코드에 없다.** `ADMIN_PASSWORD` 환경변수가 없으면 관리자 로그인이 비활성화된다.
 
-## 1. GitHub Pages로 남에게 보여주기 (약 2분)
-1. GitHub에 로그인 후 새 저장소(예: `protector-app`, Public)를 만듭니다.
-2. `index.html` 파일을 업로드하고 Commit 합니다.
-3. 저장소 상단 **Settings → Pages**로 이동합니다.
-4. Source를 `Deploy from a branch`, Branch를 `main` / `(root)`로 저장합니다.
-5. 약 1분 뒤 생성되는 `https://본인아이디.github.io/protector-app/` 링크를 공유하면 누구나 접속할 수 있습니다.
+## 영구 DB (재배포 초기화 방지)
+- `DATABASE_URL`이 있으면 Postgres, 없으면 SQLite 파일(`protector.db`).
+- Render: 대시보드 → New → PostgreSQL 생성 → Internal Database URL을 웹 서비스 환경변수 `DATABASE_URL`에 붙여넣기.
+- Supabase: 프로젝트 → Settings → Database → Connection string(URI)을 `DATABASE_URL`에 설정.
+- Render 무료 웹 서비스 파일시스템은 재배포 시 초기화되므로, 실제 운영은 반드시 Postgres 연결.
 
-## 2. Supabase 실시간 DB 연결하기 (약 3분)
-1. [Supabase](https://supabase.com/)에서 새 프로젝트를 생성합니다.
-2. 좌측 메뉴 **SQL Editor → New query**에 `schema.sql` 내용을 붙여 넣고 **Run** 합니다.
-3. 좌측 메뉴 **Project Settings → API**에서 아래 **2가지 공개 값만** 복사합니다.
-   - `Project URL` (예: `https://xxxx.supabase.co`)
-   - `anon public key` (⚠️ **`service_role` 비밀 키는 절대 사용하지 마세요!**)
-4. 배포된 웹 페이지 우측 상단 **`로컬 모드` 버튼**을 누르고 두 값을 붙여 넣은 뒤 **저장 및 연결 테스트**를 누릅니다.
-5. 상태 점이 초록색 **`실시간 DB`**로 바뀌면, 다른 휴대폰·PC에서도 같은 변경 사항이 실시간으로 동기화됩니다.
+## 무료 플랜 슬립
+Render 무료 플랜은 15분간 접속이 없으면 잠들고, 첫 화면이 수십 초 걸릴 수 있다. 유료 전환 또는 외부 핑으로 완화 가능.
 
-## 보안 체크 (실서비스 전환 시)
-- 현재 `schema.sql`은 데모/테스트 편의를 위해 로그인 없이 공유되도록 설정되어 있습니다.
-- 실제 고객 개인정보·결제 데이터를 다루기 전에는 **Supabase Auth(카카오/구글/이메일 로그인)**, 사용자별 RLS 권한 정책, 정식 PG·본인인증 서버 API를 반드시 적용하세요.
+## 보안 수정
+- 로그인/회원 응답에서 비밀번호 해시 제거(sanitize), scrypt 해시 저장, 세션 쿠키 HttpOnly+SameSite, 토큰은 해시로 저장.
+- 비로그인 API 401, 일반 회원 관리자 API 403, 관계없는 예약 접근 차단.
+- 동시 수락 방지(상태+버전 체크, 409), 매니저 시간 겹침 방지, 견적 스냅샷, 환불 24h전 100%/12~24h 50%/12h미만 0%.
+
+## 체험용 / 미연동
+실제 결제·본인인증·문자/알림톡·119는 연동되지 않았고 화면에 체험용으로 표시된다.
+연동 자리: `PG_API_KEY`(결제), `PASS_API_KEY`(본인인증), `SMS_API_KEY`(문자). 미설정 시 체험용으로 동작한다.
+
+## 큰 글씨 모드
+우하단 '큰 글씨' 버튼 토글, localStorage 저장.
