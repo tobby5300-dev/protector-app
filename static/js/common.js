@@ -961,7 +961,8 @@ async function finishManagerSignup() {
    ================================================================ */
 window.fmtAgo = (s) => {
   if (!s) return "수신 전";
-  const d = new Date(String(s).replace(" ", "T"));
+  const raw = String(s).replace(" ", "T");
+  const d = new Date(/Z$|[+-]\d\d:?\d\d$/.test(raw) ? raw : raw + "Z"); // 서버 시각은 UTC
   if (isNaN(d)) return String(s);
   const sec = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
   if (sec < 60) return `${sec}초 전`;
@@ -978,7 +979,8 @@ window.locWarningHTML = (st) => {
 window.lastSeenHTML = (st) => {
   if (!st) return "";
   const at = st.updated_at || st.last_received_at;
-  return `<div class="last-seen">📍 마지막 위치 수신: <b>${at ? esc(String(at).slice(0, 19)) : "수신 전"}</b>${at ? ` (${fmtAgo(at)})` : ""} · <span class="demo-inline">체험용 위치</span></div>`;
+  const badge = st.is_real ? '<span class="badge ok">실제 GPS</span>' : '<span class="demo-inline">체험용 위치 시뮬레이션</span>';
+  return `<div class="last-seen">📍 마지막 위치 수신: <b>${at ? esc(String(at).slice(0, 19)) + " (UTC)" : "수신 전"}</b>${at ? ` (${fmtAgo(at)})` : ""} · ${badge}</div>`;
 };
 
 window.openSos = async () => {
@@ -1074,3 +1076,23 @@ authScreens();
     try{ localStorage.setItem("protector_large_text", on?"1":"0"); }catch(e){} };
   document.body.appendChild(b);
 })();
+
+/* ---------- 실제 위치 (브라우저 GPS) ---------- */
+window.getRealLocation = () => new Promise((resolve, reject) => {
+  if (!navigator.geolocation) return reject(new Error("이 브라우저는 위치 기능을 지원하지 않아요."));
+  navigator.geolocation.getCurrentPosition(
+    (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy, at: new Date().toISOString() }),
+    (err) => reject(new Error(err.code === 1
+      ? "위치 권한이 거부됐어요. 브라우저 설정에서 위치 권한을 허용해주세요."
+      : err.code === 2 ? "현재 위치를 확인할 수 없어요. 잠시 후 다시 시도해주세요."
+      : "위치 확인이 오래 걸려요. 다시 시도해주세요.")),
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+});
+window.mapLinksHTML = (lat, lng, label = "현재 위치") => {
+  if (lat == null || lng == null) return "";
+  const la = Number(lat).toFixed(6), ln = Number(lng).toFixed(6);
+  return `<span style="display:inline-flex;gap:6px;flex-wrap:wrap">
+    <a class="btn xs" target="_blank" rel="noopener" href="https://map.kakao.com/link/map/${encodeURIComponent(label)},${la},${ln}">카카오맵에서 보기</a>
+    <a class="btn xs" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${la},${ln}">네이버지도에서 보기</a></span>`;
+};
+window.coordText = (loc) => loc ? `${Number(loc.lat).toFixed(6)}, ${Number(loc.lng).toFixed(6)}${loc.accuracy != null ? ` (오차 약 ${Math.round(loc.accuracy)}m)` : ""}` : "";

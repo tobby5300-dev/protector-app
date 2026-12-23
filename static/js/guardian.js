@@ -69,16 +69,22 @@
       </div>
       <div class="map-wrap">
         <div class="map" style="position:absolute;inset:0">
-          <div class="map-label">위치 시뮬레이션 · 체험용</div>
+          <div class="map-label">${App.myLocation ? "실제 GPS 위치" : "기본값 · 위치 시뮬레이션 (체험용)"}</div>
           <div class="pin" style="left:48%;top:44%"><i></i><span>출발</span></div>
           <div class="pin pink" style="left:70%;top:63%"><i></i><span>도착지</span></div>
           <div class="me"></div>
-          <button class="icon-round" style="position:absolute;right:14px;bottom:220px;z-index:4;background:#fff;box-shadow:var(--shadow)" onclick="toast('현재 위치로 이동했습니다.')">◎</button>
+          <button class="icon-round" style="position:absolute;right:14px;bottom:220px;z-index:4;background:#fff;box-shadow:var(--shadow)" title="내 위치 찾기" onclick="findMyLocation()">◎</button>
         </div>
         <div class="map-card">
           <div class="row between mb12">
-            <div class="row" style="gap:8px"><span class="badge info">현위치</span><b>${esc(r.location.label)}</b></div>
+            <div class="row" style="gap:8px"><span class="badge info">현위치</span><b>${App.myLocation ? "실제 GPS 위치" : esc(r.location.label)}</b>${App.myLocation ? '<span class="badge ok">실제 GPS</span>' : '<span class="demo-badge">기본값·체험용</span>'}</div>
             <button class="tiny muted" style="border:0;background:none" onclick="startRoute('from')">변경</button>
+          </div>
+          <div class="mb12">
+            ${App.myLocation ? `<div class="small">📍 ${esc(coordText(App.myLocation))}</div><div class="mt8">${mapLinksHTML(App.myLocation.lat, App.myLocation.lng, "내 위치")}</div>`
+              : `<div class="tiny muted">${esc(r.location.note || "실제 위치를 받기 전 기본값입니다.")}</div>`}
+            ${App.myLocationError ? `<div class="tiny mt8" style="color:#C92A2A">⚠️ ${esc(App.myLocationError)}</div>` : ""}
+            <button class="btn sm primary mt8" onclick="findMyLocation()">📍 내 위치 찾기</button>
           </div>
           ${act ? `<div class="card brand flat" style="padding:12px;margin-bottom:12px">
             <div class="row between"><span class="badge ok">병원동행 이용중</span><button class="btn xs primary" onclick="App.go('live/${act.id}')">실시간 위치보기</button></div>
@@ -102,6 +108,19 @@
       ${tabbar("main")}
     </div>`;
   });
+
+  window.findMyLocation = async () => {
+    toast("위치를 확인하고 있어요…");
+    try {
+      App.myLocation = await getRealLocation();
+      App.myLocationError = null;
+      toast("실제 위치를 받았어요.");
+    } catch (e) {
+      App.myLocationError = e.message;
+      toast(e.message, 3600);
+    }
+    App.render();
+  };
 
   /* ---------- address flow ---------- */
   window.startRoute = (mode) => {
@@ -498,14 +517,14 @@
     App.sosBookingId = b.id;
     return `<div class="screen">
       <div style="position:absolute;top:0;left:0;right:0;z-index:20;padding:10px;display:flex;justify-content:space-between">
-        <span class="demo-badge" style="align-self:flex-start">체험용 위치 시뮬레이션</span>
+        ${st.is_real ? '<span class="badge ok" style="align-self:flex-start">실제 GPS 위치</span>' : '<span class="demo-badge" style="align-self:flex-start">체험용 위치 시뮬레이션</span>'}
         <button class="icon round" style="background:rgba(255,255,255,.9);border-radius:50%;color:#222" onclick="App.go('main')">✕</button>
       </div>
       <div class="map-wrap">
         <div class="map" style="position:absolute;inset:0">
           <div class="pin pink" style="left:56%;top:52%"><i></i><span>매니저</span></div>
           <div class="pin blue" style="left:40%;top:38%"><i></i><span>환자</span></div>
-          <div class="map-label">체험용 위치 · 마지막 수신 시각 확인</div>
+          <div class="map-label">${st.is_real ? "실제 GPS" : "체험용 위치"} · 마지막 수신 ${esc(fmtAgo(st.updated_at))}</div>
         </div>
       </div>
       <div style="background:#fff;border-radius:20px 20px 0 0;margin-top:-18px;position:relative;z-index:6;padding:16px 18px 20px;box-shadow:0 -8px 24px rgba(0,0,0,.06);max-height:64vh;overflow-y:auto">
@@ -514,6 +533,8 @@
           <div><b>${esc(r.manager?.activity_name || "매니저")}</b><div class="tiny muted">${esc(b.booking_date)} ${esc(b.depart_time)}~</div></div></div>
           <span class="badge ok">${esc(b.status_label)}</span></div>
         ${lastSeenHTML(st)}
+        <div class="row between mt8"><span class="tiny muted">매니저 좌표</span><b class="tiny">${esc(coordText(r.manager_location))}</b></div>
+        <div class="mt8">${mapLinksHTML(r.manager_location?.lat, r.manager_location?.lng, "매니저 위치")}</div>
         <div class="mt12" style="display:flex;gap:6px">
           ${tl.map(t => `<div class="grow center card" style="padding:8px 2px;background:${t.done ? "var(--brand-tint, #FFF5FA)" : "#fff"}"><div style="font-size:15px;color:${t.done ? "var(--brand)" : "#C7C7CF"}">${t.done ? "●" : "○"}</div><div class="tiny ${t.done ? "bold" : "muted"}">${esc(t.label)}</div><div class="tiny muted">${esc((t.at || "").slice(11, 16)) || "-"}</div></div>`).join("")}
         </div>

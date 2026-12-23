@@ -189,7 +189,9 @@
         ${b.status === "matched" ? `<div class="card brand mt12"><b class="small">동행 당일 ${esc(b.depart_time)}까지 출발지로 이동해주세요.</b>
           <div class="tiny muted mt8">도착하면 아래 '현장 체크인' 후 '진행 시작'을 눌러주세요.</div></div>
           <button class="btn primary block mt16" onclick="App.go('progress/${b.id}')">진행 시작 · 현장 체크인</button>` : ""}
-        ${b.status === "in_progress" ? `<button class="btn primary block mt16" onclick="App.go('progress/${b.id}')">진행 상세</button>` : ""}
+        ${b.status === "in_progress" ? `<button class="btn primary block mt16" onclick="App.go('progress/${b.id}')">진행 상세</button>
+        <button class="btn block mt8" onclick="shareLocation(${b.id})">📍 내 실제 위치 공유하기</button>
+        <div class="tiny muted mt8" id="locShareMsg">${App.lastSharedLoc && App.lastSharedLoc.bid === b.id ? "마지막 공유: " + esc(coordText(App.lastSharedLoc)) : "보호자가 실시간 화면에서 확인할 수 있어요."}</div>` : ""}
         ${b.status === "completed" ? `<div class="card mt12"><b class="small">가족 알림 타임라인</b>${tl.map(t => `<div class="timeline-item ${t.done ? "done" : ""}"><div class="dot">${t.done ? "✓" : "○"}</div><div class="grow"><b class="small">${esc(t.label)}</b><div class="when">${t.at ? esc(String(t.at).slice(0, 16)) : "예정"}</div></div></div>`).join("")}</div>
           <button class="btn block mt12" onclick="App.go('progress/${b.id}')">진료 리포트 작성 · 보기</button>` : ""}
         <button class="btn block mt8" onclick="openChat(${b.guardian_id}, ${b.id})">채팅</button>
@@ -225,7 +227,16 @@
         <div class="section-title">현장 체크인 <span class="demo-badge">체험용</span></div>
         ${ck ? `<div class="checkin-box">✅ 체크인 완료 · ${esc(String(ck.at).slice(11, 16))} (${esc(ck.method_label)})</div>`
           : `<div class="card"><div class="field" style="margin:0"><label>보호자가 알려준 현장 인증 코드 (4자리)</label><div class="input-row"><input class="input" id="ckCode" inputmode="numeric" maxlength="4" placeholder="0000"><button class="btn primary" onclick="doCheckin(${b.id},'code')">코드 체크인</button></div></div>
-             <button class="btn block mt12" onclick="doCheckin(${b.id},'gps')">📍 체험용 GPS 체크인 (현재 위치)</button></div>`}
+             <button class="btn block mt12" onclick="doCheckin(${b.id},'gps')">📍 실제 GPS 체크인 (현재 위치)</button></div>`}
+        <div class="section-title">실제 위치 공유</div>
+        <div class="card">
+          <div class="small muted">브라우저 GPS로 받은 실제 좌표를 보호자에게 보냅니다. 허용을 눌러주세요.</div>
+          <div class="row mt12" style="gap:8px">
+            <button class="btn primary grow" onclick="shareLocation(${b.id})">📍 지금 위치 공유</button>
+            <button class="btn grow" onclick="toggleLocationWatch(${b.id})">${App.locWatch ? "자동 공유 중지" : "자동 공유 시작"}</button>
+          </div>
+          <div class="tiny muted mt8" id="locShareMsg">${App.lastSharedLoc && App.lastSharedLoc.bid === b.id ? "마지막 공유: " + esc(coordText(App.lastSharedLoc)) : "아직 공유한 위치가 없어요."}</div>
+        </div>
         <div class="section-title">진행 단계 <span class="demo-badge">체험용 알림톡</span></div>
         <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px">
           ${steps.map(([k, l, t]) => `<div class="center card" style="padding:8px 2px;background:${t ? "var(--brand-tint, #F1FBF7)" : "#fff"}">
@@ -271,7 +282,7 @@
     try {
       let payload = { method };
       if (method === "code") payload = { method: "code", code: ($("#ckCode")?.value || "").trim() };
-      if (method === "gps") payload = { method: "gps", lat: 37.4784, lng: 126.9516 };
+      if (method === "gps") { const loc = await getRealLocation(); payload = { method: "gps", lat: loc.lat, lng: loc.lng, accuracy: loc.accuracy }; }
       await POST(`/api/manager/bookings/${bid}/checkin`, payload);
       toast("현장 체크인 완료되었습니다."); App.render();
     } catch (e) { toast(e.message, 3000); }
@@ -303,7 +314,8 @@
     const labels = { pickup: "출발(픽업) 완료", arrived: "병원 도착 완료", exam_start: "진료 시작 처리", exam_end: "진료 완료 처리", returned: "귀가 완료 처리" };
     try {
       if (note !== undefined) await POST(`/api/manager/bookings/${bid}/status`, { status: "note", note });
-      await POST(`/api/manager/bookings/${bid}/status`, { status: step, lat: 37.4801, lng: 126.952 });
+      await POST(`/api/manager/bookings/${bid}/status`, { status: step });
+      shareLocation(bid, true).catch(() => {}); // 단계 변경 시 실제 위치도 함께 공유(실패해도 진행은 유지)
       toast((labels[step] || "처리되었습니다.") + " · 가족 알림톡(체험용) 기록됨");
       App.render();
     } catch (e) { toast(e.message); }
@@ -590,3 +602,44 @@
 
   App.start();
 })();
+
+  /* ---------- 실제 위치 공유 ---------- */
+  window.shareLocation = async (bid, quiet = false) => {
+    try {
+      const loc = await getRealLocation();
+      const r = await POST(`/api/bookings/${bid}/location`, { lat: loc.lat, lng: loc.lng, accuracy: loc.accuracy });
+      App.lastSharedLoc = { bid, ...loc };
+      const el = document.querySelector("#locShareMsg");
+      if (el) el.textContent = "마지막 공유: " + coordText(loc) + " · 보호자에게 전송됐어요.";
+      if (!quiet) toast("실제 위치를 보호자에게 공유했어요.");
+      return r;
+    } catch (e) {
+      const el = document.querySelector("#locShareMsg");
+      if (el) el.textContent = "⚠️ " + e.message;
+      if (!quiet) toast(e.message, 3600);
+      throw e;
+    }
+  };
+  window.toggleLocationWatch = (bid) => {
+    if (App.locWatch) {
+      navigator.geolocation.clearWatch(App.locWatch); App.locWatch = null;
+      toast("자동 위치 공유를 중지했어요."); App.render(); return;
+    }
+    if (!navigator.geolocation) return toast("이 브라우저는 위치 기능을 지원하지 않아요.", 3600);
+    let lastSent = 0;
+    App.locWatch = navigator.geolocation.watchPosition(async (pos) => {
+      if (Date.now() - lastSent < 10000) return; // 10초 간격으로만 전송
+      lastSent = Date.now();
+      try {
+        await POST(`/api/bookings/${bid}/location`, { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
+        App.lastSharedLoc = { bid, lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
+        const el = document.querySelector("#locShareMsg");
+        if (el) el.textContent = "자동 공유 중 · 마지막 공유: " + coordText(App.lastSharedLoc);
+      } catch (e) { /* 다음 주기에 재시도 */ }
+    }, (err) => {
+      toast(err.code === 1 ? "위치 권한이 거부됐어요. 브라우저 설정에서 허용해주세요." : "위치를 확인할 수 없어요.", 3600);
+      if (App.locWatch) { navigator.geolocation.clearWatch(App.locWatch); App.locWatch = null; App.render(); }
+    }, { enableHighAccuracy: true, maximumAge: 10000 });
+    toast("자동 위치 공유를 시작했어요. (10초 간격)");
+    App.render();
+  };
