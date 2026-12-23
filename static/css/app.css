@@ -409,3 +409,11 @@ body.large-text { font-size: 125%; }
 body.large-text .btn, body.large-text button, body.large-text input, body.large-text select, body.large-text textarea { min-height: 56px; font-size: 1.15em; }
 body.large-text .small, body.large-text .tiny { font-size: 1em !important; }
 #largeTextToggle { position: fixed; right: 14px; bottom: 86px; z-index: 999; padding: 12px 16px; border-radius: 999px; border: 2px solid #111; background: #fff; color: #111; font-weight: 700; }
+
+/* bugfix: 온보딩 시작하기 버튼이 하단 데모 역할 바/큰 글씨 토글에 가리지 않도록 */
+.onboard{padding-bottom:132px}
+.onboard .pad{position:relative;z-index:210}
+.scroll.no-nav{padding-bottom:132px}
+.fixed-bottom{margin-bottom:64px}
+#largeTextToggle{bottom:132px}
+@media(max-height:700px){.onboard .art .big{width:130px;height:130px;font-size:52px}}
