@@ -708,7 +708,7 @@ function authScreens() {
       <div style="font-size:56px">✅</div>
       <div class="h2 mt16">회원가입이 완료되었습니다.</div>
       <p class="muted mt8">${isMgr() ? "관리자 승인 후 서비스를 이용하실 수 있습니다." : "이제 병원동행을 예약할 수 있어요."}</p>
-      <button class="btn primary block mt24" onclick="location.href='${isMgr() ? "/manager" : "/"}'">${isMgr() ? "확인" : "시작하기"}</button>
+      <button class="btn primary block mt24" onclick="App.go('main')">시작하기</button>
     </div></div>`);
 
   App.def("profile", async () => {
@@ -809,6 +809,9 @@ async function doSignup() {
   try {
     const r = await POST("/api/auth/signup", d);
     App.me = r.user;
+    // 가입 응답의 세션 쿠키로 자동 로그인됐는지 서버에서 다시 확인
+    const me = await App.loadMe(true);
+    if (!me) return toast("가입은 됐지만 자동 로그인에 실패했어요. 로그인 화면에서 다시 로그인해주세요.");
     if (App.portal === "manager") { App.go("profile"); }
     else { App.go("cardreg"); }
   } catch (e) { toast(e.message); }
@@ -821,7 +824,7 @@ async function finishManagerSignup() {
       careers: [{ title: $("#crTitle").value || "경력", start: $("#crS").value + "-01", end: null, current: true }],
       educations: [{ school: $("#edSchool").value, major: $("#edMajor").value, start: "2015-03", end: "2019-02" }],
     });
-    App.me = null; App.go("signupdone");
+    await App.loadMe(true); App.go("signupdone");
   } catch (e) { toast(e.message); }
 }
 
