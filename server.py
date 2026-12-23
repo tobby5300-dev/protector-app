@@ -80,6 +80,25 @@ def seed():
 def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
+def location_status(b):
+    """실제 GPS(gps)와 체험용 시뮬레이션을 구분하고 오래된 위치를 경고한다."""
+    loc_at = b.get("manager_loc_at")
+    is_real = b.get("manager_loc_source") == "gps" and b.get("manager_lat") is not None
+    age = None
+    if loc_at:
+        try:
+            age = max(0, int((datetime.now(timezone.utc) - datetime.strptime(str(loc_at), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)).total_seconds()))
+        except Exception:
+            age = None
+    stale = age is None or age > 120
+    level = "unknown" if age is None else ("old" if age > 300 else ("stale" if age > 120 else "ok"))
+    label = "위치 미수신" if age is None else ("위치 오래됨" if age > 300 else ("위치 지연" if age > 120 else "위치 수신 중"))
+    warning = "" if not stale else ("위치 정보가 아직 수신되지 않았습니다." if age is None else f"마지막 위치가 {age//60}분 전 정보입니다. 매니저에게 위치 공유를 요청해주세요.")
+    return {"age_seconds":age,"is_demo":not is_real,"is_real":is_real,"label":label,
+            "last_received_at":loc_at,"level":level,
+            "source":"실제 GPS" if is_real else "체험용 위치 시뮬레이션",
+            "stale":stale,"updated_at":loc_at,"warning":warning}
+
 def quote(distance_km=0, care_hours=3, wheelchair="없음"):
     try: dist=float(distance_km)
     except Exception: dist=0
@@ -244,7 +263,7 @@ def enrich_booking(b):
      "ended_at":None,"exam_end_at":None,"exam_start_at":None,"extra_amount":0,"final_amount":0,"form_type":"walk",
      "from_addr":"서울특별시 관악구 봉천동 1234-12","has_checkin":False,"has_report":False,"has_review":False,
      "home_addr":"서울특별시 관악구 봉천동 1234-12","kind":"walk","manager_lat":None,"manager_late_minutes":0,
-     "manager_lng":None,"manager_loc_at":None,"manager_loc_source":None,"patient_name":"성춘향","pay_method":"롯데카드",
+     "manager_lng":None,"manager_loc_at":None,"manager_loc_source":None,"manager_loc_accuracy":None,"patient_name":"성춘향","pay_method":"롯데카드",
      "payment_status":"paid","pickup_at":None,"preferred_manager":None,"preferred_manager_id":None,"quote":None,
      "quote_json":None,"refund":{"amount":0,"rate":0,"tier":None},"refund_amount":0,"refund_rate":0,
      "replacement_needed":0,"request_note":"-","return_at":None,"service":"walk","started_at":None,
@@ -797,7 +816,7 @@ class H(BaseHTTPRequestHandler):
             uc,un = unread_counts(uid)
             pats = [enrich_patient(p) for p in db.all("patients") if p.get("guardian_id")==uid]
             return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"is_self":u.get("account_type")=="self",
-                "location":{"address":"서울 강남구 언주로 211","is_demo":True,"label":"아트리움","lat":37.4882,"lng":127.0856},
+                "location":{"address":"서울 강남구 언주로 211","is_demo":True,"is_real":False,"source":"체험용 위치 시뮬레이션","label":"아트리움 (기본값)","lat":37.4882,"lng":127.0856,"note":"실제 위치를 받기 전 기본값입니다. '내 위치 찾기'를 눌러주세요."},
                 "patients":pats,"active":active,"upcoming":upcoming,"recent":recent,"reminders":[],
                 "bookings":bs,"unread_chats":uc,"unread_notifications":un})
         if path=="/api/quote":
@@ -834,11 +853,31 @@ class H(BaseHTTPRequestHandler):
         if path=="/api/history":
             bs = [enrich_booking(b) for b in db.all("bookings") if b.get("guardian_id")==uid]
             return self.send_json(200,{"ok":True,"items":bs,"bookings":bs,"tab":qs.get("tab","all")})
-        m = re.match(r"^/api/bookings/(\d+)(?:/(cancel|cancel-preview|hire|rebook|review|report|applicants))?(?:/(share|cancel))?$", path)
+        m = re.match(r"^/api/bookings/(\d+)(?:/(cancel|cancel-preview|hire|rebook|review|report|applicants|location))?(?:/(share|cancel))?$", path)
         if m:
             b = db.get("bookings", m.group(1))
             if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
             act = m.group(2); sub = m.group(3)
+            if act=="location":
+                if method!="POST": return self.send_json(405,{"ok":False,"message":"POST만 지원합니다."})
+                if b.get("manager_id")!=uid:
+                    return self.send_json(403,{"ok":False,"message":"해당 예약의 담당 매니저만 위치를 공유할 수 있습니다."})
+                if b.get("status") not in ("matched","in_progress"):
+                    return self.send_json(409,{"ok":False,"message":"진행 중(또는 매칭 완료) 예약에서만 위치를 공유할 수 있습니다."})
+                try:
+                    lat=float(data.get("lat")); lng=float(data.get("lng"))
+                    acc=float(data["accuracy"]) if data.get("accuracy") is not None else None
+                except Exception:
+                    return self.send_json(400,{"ok":False,"message":"위도·경도 숫자가 필요합니다."})
+                if not (-90<=lat<=90 and -180<=lng<=180):
+                    return self.send_json(400,{"ok":False,"message":"위도·경도 범위가 올바르지 않습니다."})
+                b["manager_lat"]=lat; b["manager_lng"]=lng; b["manager_loc_at"]=now()
+                b["manager_loc_source"]="gps"; b["manager_loc_accuracy"]=acc
+                db.put("bookings",b["id"],b)
+                st=location_status(b)
+                return self.send_json(200,{"ok":True,"booking":enrich_booking(b),"location_status":st,
+                    "manager_location":{"lat":lat,"lng":lng,"accuracy":acc,"is_real":True,"is_demo":False,
+                    "source":"실제 GPS","updated_at":b["manager_loc_at"],"age_seconds":st["age_seconds"],"stale":st["stale"]}})
             if act=="cancel-preview":
                 rate = refund_rate(b); pct = int(rate*100)
                 preview = {"tier_label":"24시간 전 이상" if pct==100 else ("12~24시간 전" if pct==50 else "12시간 미만"),
@@ -883,17 +922,18 @@ class H(BaseHTTPRequestHandler):
         if m:
             b = db.get("bookings",m.group(1))
             if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
+            if u["role"]!="admin" and uid not in (b.get("guardian_id"), b.get("manager_id")):
+                return self.send_json(403,{"ok":False,"message":"해당 예약의 보호자·매니저만 위치를 볼 수 있습니다."})
             eb = enrich_booking(b)
             loc_at = eb.get("manager_loc_at")
-            status = {"age_seconds":None,"is_demo":True,"label":"위치 수신 중" if loc_at else "위치 미수신",
-                      "last_received_at":loc_at,"level":"ok" if loc_at else "unknown",
-                      "source":"체험용 위치 시뮬레이션","stale":not bool(loc_at),"updated_at":loc_at,
-                      "warning":"" if loc_at else "위치 정보가 아직 수신되지 않았습니다."}
+            status = location_status(eb)
             return self.send_json(200,{"ok":True,"booking":eb,"manager":eb.get("manager"),"checkin":eb.get("checkin"),
                 "location_status":status,
-                "manager_location":{"age_seconds":None,"is_demo":True,"label":"매니저 현재 위치",
-                    "lat":eb.get("manager_lat") or 37.4882,"lng":eb.get("manager_lng") or 127.0856,
-                    "source":"체험용 위치 시뮬레이션","stale":not bool(loc_at),
+                "manager_location":{"age_seconds":status["age_seconds"],"is_demo":status["is_demo"],"is_real":status["is_real"],
+                    "label":"매니저 현재 위치","accuracy":eb.get("manager_loc_accuracy"),
+                    "lat":eb.get("manager_lat") if eb.get("manager_lat") is not None else 37.4882,
+                    "lng":eb.get("manager_lng") if eb.get("manager_lng") is not None else 127.0856,
+                    "source":status["source"],"stale":status["stale"],
                     "stale_label":status["label"],"stale_level":status["level"],"updated_at":loc_at,
                     "warning":status["warning"]},
                 "patient_location":{"address":eb["patient"]["address"],"label":eb["patient"]["name"],
