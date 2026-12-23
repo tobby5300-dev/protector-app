@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """protector v2 rebuilt backend. Stdlib only; SQLite or Postgres (DATABASE_URL)."""
-import os, json, sqlite3, hashlib, secrets, re, mimetypes
+import os, json, sqlite3, hashlib, secrets, re, mimetypes, gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urlencode
 import urllib.request, urllib.error, time as _time
@@ -495,15 +495,29 @@ def kakao_http(url, data=None, token=None):
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read() or b"{}")
 
+_FILE_CACHE = {}  # path -> (mtime_ns, size, body, etag)
+_COMPRESSIBLE = ("text/", "application/json", "application/javascript", "image/svg+xml")
+
 class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # keep-alive: 자산 여러 개를 한 연결로 받는다
     def log_message(self,*a): pass
+    def _accepts_gzip(self):
+        return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+    def _maybe_gzip(self, body, content_type):
+        if len(body) >= 512 and self._accepts_gzip() and content_type.startswith(_COMPRESSIBLE):
+            return gzip.compress(body, compresslevel=6), True
+        return body, False
     def send_json(self, code, obj, cookie=None):
         body = json.dumps(obj, ensure_ascii=False).encode()
+        body, gz = self._maybe_gzip(body, "application/json")
         self.send_response(code)
         self.send_header("Content-Type","application/json; charset=utf-8")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Vary","Accept-Encoding")
+        if gz: self.send_header("Content-Encoding","gzip")
         if cookie: self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", str(len(body))); self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD": self.wfile.write(body)
     def send_redirect(self, location, cookie=None):
         self.send_response(302)
         self.send_header("Location", location)
@@ -525,6 +539,7 @@ class H(BaseHTTPRequestHandler):
         if roles and u.get("role") not in roles:
             self.send_json(403, {"ok":False,"message":"권한이 없습니다."}); return None
         return u
+    def do_HEAD(self): self.route("GET")
     def do_GET(self): self.route("GET")
     def do_POST(self): self.route("POST")
     def do_PATCH(self): self.route("PATCH")
@@ -534,6 +549,8 @@ class H(BaseHTTPRequestHandler):
         p = urlparse(self.path); path = p.path.rstrip("/") or "/"
         qs = {k:v[0] for k,v in parse_qs(p.query).items()}
         data = self.body() if method in ("POST","PATCH") else {}
+        if path=="/healthz" and method=="GET":  # DB 조회 없이 즉시 응답 (keepalive/상태 확인용)
+            return self.send_json(200,{"ok":True})
         # static / pages
         if method=="GET" and not path.startswith("/api"):
             return self.serve_page(path)
@@ -589,10 +606,36 @@ class H(BaseHTTPRequestHandler):
         else:
             return self.send_json(404,{"ok":False,"message":"not found"})
         if not os.path.exists(fp): return self.send_json(404,{"ok":False})
-        body = open(fp,"rb").read()
+        st = os.stat(fp)
+        cached = _FILE_CACHE.get(fp)
+        if cached and cached[0]==st.st_mtime_ns and cached[1]==st.st_size:
+            body, etag_base = cached[2], cached[3]
+        else:
+            body = open(fp,"rb").read()
+            etag_base = hashlib.sha256(body).hexdigest()[:24]
+            _FILE_CACHE[fp] = (st.st_mtime_ns, st.st_size, body, etag_base)
+        ctype = mimetypes.guess_type(fp)[0] or "text/html"
+        if fp.endswith(".html") or os.path.basename(fp)=="sw.js":
+            cache_control = "no-cache"  # HTML/서비스워커는 항상 재검증(ETag로 304)
+        else:
+            cache_control = "public, max-age=86400"  # JS/CSS/아이콘 등은 하루 캐시
+        out, gz = self._maybe_gzip(body, ctype)
+        etag = f'"{etag_base}-gz"' if gz else f'"{etag_base}"'
+        if etag in (self.headers.get("If-None-Match") or ""):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_control)
+            self.send_header("Vary","Accept-Encoding")
+            self.send_header("Content-Length","0"); self.end_headers()
+            return
         self.send_response(200)
-        self.send_header("Content-Type", mimetypes.guess_type(fp)[0] or "text/html")
-        self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", cache_control)
+        self.send_header("ETag", etag)
+        self.send_header("Vary","Accept-Encoding")
+        if gz: self.send_header("Content-Encoding","gzip")
+        self.send_header("Content-Length",str(len(out))); self.end_headers()
+        if self.command != "HEAD": self.wfile.write(out)
 
     def session_cookie(self, user):
         token = secrets.token_urlsafe(32)
