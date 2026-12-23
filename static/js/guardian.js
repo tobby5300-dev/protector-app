@@ -234,8 +234,8 @@
         <div class="section-title">취소·환불 규정 <span class="demo-badge">체험용</span></div>
         <div class="policy-box"><ul style="margin:0;padding-left:18px">
           <li><b>24시간 전 이상</b> 취소: 결제금액 <b>100% 환불</b> (24시간 전 정각 포함)</li>
-          <li><b>24시간 전 미만 ~ 2시간 전 이상</b> 취소: 결제금액 <b>50% 환불</b> (2시간 전 정각 포함)</li>
-          <li><b>2시간 전 미만</b> 취소: <b>환불 불가 0%</b></li>
+          <li><b>12시간 전 이상 ~ 24시간 전 미만</b> 취소: 결제금액 <b>50% 환불</b> (12시간 전 정각 포함)</li>
+          <li><b>12시간 전 미만</b> 취소: <b>환불 불가 0%</b></li>
           <li>매니저 지각 10분 이상: 정산 10% 감액·보호자 10% 환불 / 30분 이상: 30% 감액·30% 환불</li>
           <li>매니저 노쇼·결근: <b>보호자 100% 환불</b> + 대체 매칭 우선 진행</li>
         </ul></div>
@@ -344,7 +344,7 @@
     <div class="row between"><div class="row"><div class="avatar">${initials(m.activity_name)}</div>
       <div><div class="row" style="gap:6px"><b>${esc(m.activity_name)}</b>${m.grade !== "일반" ? `<span class="badge">${esc(m.grade)}</span>` : ""}</div>
         <div class="tiny muted">${m.review_count}회 고용 · 경력 ${m.career_years || 4}년</div>
-        <div class="row mt8" style="gap:4px;flex-wrap:wrap"><span class="badge ${m.credential_status === "verified" ? "ok" : m.credential_status === "pending" ? "warn" : "gray"}">자격 ${esc(m.credential_label || "체험용·미확인")}</span><span class="badge ${m.insurance_status === "verified" ? "info" : "gray"}">보험 ${esc(m.insurance_label || "체험용·미확인")}</span></div></div></div>
+        <div class="row mt8" style="gap:4px;flex-wrap:wrap">${credBadge(m.credential_status, m.credential_label, m.credential_is_demo, "자격")}${credBadge(m.insurance_status, m.insurance_label, m.insurance_is_demo, "보험")}</div></div></div>
       <div class="right"><span class="stars" style="font-size:13px">★</span> <b class="small">${m.rating}</b></div></div>
     <div class="small muted mt8 ellipsis">${esc(m.intro || m.title)}</div>
   </div>`;
@@ -397,7 +397,7 @@
           <div class="kv"><span class="k">이용시간</span><span class="v">${b.care_hours}시간</span></div>
           <div class="kv"><span class="k">휠체어</span><span class="v">${esc(b.wheelchair)}</span></div>
           <div class="kv"><span class="k">요청사항</span><span class="v">${esc(b.request_note || "-")}</span></div>
-          <div class="kv"><span class="k">결제금액</span><span class="v">${wonW(b.total)} <span class="demo-inline">체험용</span></span></div>
+          <div class="kv"><span class="k">결제금액</span><span class="v">${wonW(b.total)} <span class="demo-inline">체험용 모의 결제</span></span></div>
         </div>
         ${b.quote && b.quote.lines ? `<div class="section-title">견적 상세 <span class="demo-badge">체험용 모의 결제</span></div><div class="card">${b.quote.lines.map(l => `<div class="quote-line"><div><span class="lbl">${esc(l.label)}</span><span class="det">${esc(l.detail || "")}</span></div><b>${l.amount < 0 ? "-" : ""}${wonW(Math.abs(l.amount))}</b></div>`).join("")}<div class="quote-total"><b>최종 금액</b><span class="amt">${wonW(b.quote.total)}</span></div></div>` : ""}
         <div class="section-title">현장 체크인</div>
@@ -408,7 +408,7 @@
           <button class="btn danger" onclick="App.sosBookingId=${b.id};openSos()">🆘 SOS</button></div>` : ""}
         ${b.status === "received" ? `<div class="section-title">지원한 매니저 (${apps.length})</div>
           ${apps.length ? apps.map(a => `<div class="card mb12" onclick="App.go('applicant/${b.id}/${a.id}')">
-            <div class="row between"><div class="row"><div class="avatar">${initials(a.activity_name)}</div><div><b>${esc(a.activity_name)}</b><div class="tiny muted">${a.review_count}회 고용 · ★ ${a.rating}</div><div class="row mt8" style="gap:4px;flex-wrap:wrap"><span class="badge ${a.credential_status === "verified" ? "ok" : a.credential_status === "pending" ? "warn" : "gray"}">자격 ${esc(a.credential_label)}</span><span class="badge ${a.insurance_status === "verified" ? "info" : "gray"}">보험 ${esc(a.insurance_label)}</span></div></div></div><span class="muted">›</span></div></div>`).join("") : '<div class="empty"><span class="ic">👥</span>아직 지원자가 없습니다.</div>'}
+            <div class="row between"><div class="row"><div class="avatar">${initials(a.activity_name)}</div><div><b>${esc(a.activity_name)}</b><div class="tiny muted">${a.review_count}회 고용 · ★ ${a.rating}</div><div class="row mt8" style="gap:4px;flex-wrap:wrap">${credBadge(a.credential_status, a.credential_label, a.credential_is_demo, "자격")}${credBadge(a.insurance_status, a.insurance_label, a.insurance_is_demo, "보험")}</div></div></div><span class="muted">›</span></div></div>`).join("") : '<div class="empty"><span class="ic">👥</span>아직 지원자가 없습니다.</div>'}
           <p class="tiny muted">24시간 내에 매니저를 확정해주세요. 미확정 시 예약이 취소될 수 있습니다.</p>` : ""}
         ${b.status === "matched" ? `<div class="card brand mt16"><b class="small">도우미가 확정되었습니다.</b><div class="tiny muted mt8">동행 전날 매니저가 연락드립니다.</div>
           <button class="btn xs danger mt8" onclick="cancelHire(${b.id})">고용 취소</button></div>` : ""}
@@ -479,7 +479,7 @@
   window.cancelBooking = async (bid) => {
     let prev = null;
     try { prev = (await GET(`/api/bookings/${bid}/cancel-preview`)).preview; } catch (e) { }
-    const hint = prev ? `지금 취소하면: ${prev.tier_label} → 환불 ${wonW(prev.refund_amount)} (${prev.refund_rate}%)` : "예약 24시간 전 이상 100% · 24시간 전 미만~2시간 전 이상 50% · 2시간 전 미만 환불 불가";
+    const hint = prev ? `지금 취소하면: ${prev.tier_label} → 환불 ${wonW(prev.refund_amount)} (${prev.refund_rate}%)` : "예약 24시간 전 이상 100% · 12시간 전 이상~24시간 전 미만 50% · 12시간 전 미만 환불 불가";
     const reason = await promptBox("취소 사유", { placeholder: "취소 사유를 입력해주세요.", hint, okLabel: "예약 취소" });
     if (!reason) return;
     try {
@@ -584,11 +584,11 @@
             <div class="small muted">${mgr.review_count}회 고용 · 경력 ${mgr.career_years || 4}년</div></div></div><div class="bold">★ ${mgr.rating}</div></div>
         <p class="small muted mt12">${esc(mgr.intro)}</p>
         <div class="card soft mt12" style="padding:12px 14px">
-          <div class="row between" style="padding:4px 0"><span class="small">자격 확인 상태</span><span class="badge ${mgr.credential_status === "verified" ? "ok" : mgr.credential_status === "pending" ? "warn" : "gray"}">${esc(mgr.credential_label || "체험용·미확인")}</span></div>
-          <div class="tiny muted">${mgr.credential_checked_at ? "확인 시점: " + esc(String(mgr.credential_checked_at).slice(0, 10)) + " · " : ""}<span class="demo-inline">체험용</span></div>
+          <div class="row between" style="padding:4px 0"><span class="small">자격 확인 상태</span>${credBadge(mgr.credential_status, mgr.credential_label, mgr.credential_is_demo)}</div>
+          <div class="tiny muted">${mgr.credential_checked_at ? "확인 시점: " + esc(String(mgr.credential_checked_at).slice(0, 10)) + " · " : ""}${mgr.credential_is_demo ? '<span class="demo-inline">체험용 예시 데이터</span>' : ""}</div>
           <hr class="hr" style="margin:8px 0">
-          <div class="row between" style="padding:4px 0"><span class="small">배상책임보험</span><span class="badge ${mgr.insurance_status === "verified" ? "info" : "gray"}">${esc(mgr.insurance_label || "체험용·미확인")}</span></div>
-          <div class="tiny muted">${mgr.insurance_checked_at ? "확인 시점: " + esc(String(mgr.insurance_checked_at).slice(0, 10)) + (mgr.insurance_company ? " · " + esc(mgr.insurance_company) : "") : "보험 가입 확인 전입니다."} <span class="demo-inline">체험용</span></div>
+          <div class="row between" style="padding:4px 0"><span class="small">배상책임보험</span>${credBadge(mgr.insurance_status, mgr.insurance_label, mgr.insurance_is_demo)}</div>
+          <div class="tiny muted">${mgr.insurance_checked_at ? "확인 시점: " + esc(String(mgr.insurance_checked_at).slice(0, 10)) + (mgr.insurance_company ? " · " + esc(mgr.insurance_company) : "") : "보험 가입 확인 전입니다."} ${mgr.credential_is_demo ? '<span class="demo-inline">체험용 예시 데이터</span>' : ""}</div>
         </div>
         <div class="tabs" style="position:static;margin:16px -18px 0">
           <button class="${(App.mgrTab || "info") === "info" ? "on" : ""}" onclick="App.mgrTab='info';App.render()">매니저 정보</button>
@@ -598,7 +598,7 @@
           <div class="section-title">경력</div><div class="card"><b class="small">총 경력 ${mgr.career_years || 4}년</b>
             ${(mgr.careers || []).map(c => `<div class="kv"><span class="k">${esc(c.title)}</span><span class="v small">${esc(c.start)} ~ ${c.current ? "현재" : esc(c.end || "")}</span></div>`).join("") || '<div class="kv"><span class="k">더효도케어</span><span class="v small">2023.09 ~ 2024.09</span></div>'}</div>
           <div class="section-title">학력</div><div class="card">${(mgr.educations || []).map(e => `<div class="kv"><span class="k">${esc(e.school)} ${esc(e.major || "")}</span><span class="v small">${esc(e.start)} ~ ${esc(e.end || "")}</span></div>`).join("") || '<div class="kv"><span class="k">성신여자대학교 사회복지학과</span><span class="v small">2013.03 ~ 2020.02</span></div>'}</div>
-          <div class="section-title">자격증 및 기타서류</div><div class="card">${(mgr.certs || []).map(c => `<div class="row between" style="padding:6px 0"><span>📄 ${esc(c)}</span><span class="badge ok">인증</span></div>`).join("") || '<div class="muted small">등록된 자격증이 없습니다.</div>'}</div>
+          <div class="section-title">자격증 및 기타서류</div><div class="card">${(mgr.certs || []).map(c => `<div class="row between" style="padding:6px 0"><span>📄 ${esc(c)}</span>${credBadge(mgr.credential_status, null, mgr.credential_is_demo)}</div>`).join("") || '<div class="muted small">등록된 자격증이 없습니다.</div>'}</div>
         ` : `
           <div class="card mt16"><div class="row between"><b>리뷰 ${(m.manager?.review_count) || mgr.review_count}</b><div class="bold">★ ${mgr.rating}</div></div>
             ${(m.reviews || []).map(rv => `<hr class="hr"><div class="row between"><b class="small">익명</b><span class="tiny muted">${esc((rv.created_at || "").slice(0, 10))}</span></div>
@@ -659,7 +659,10 @@
           <div class="list-item" onclick="App.go('community')"><span class="icon-round gray">🙋</span><span class="grow">커뮤니티</span><span class="muted">›</span></div>
           <div class="list-item" onclick="App.go('cards')"><span class="icon-round gray">💳</span><span class="grow">결제수단관리</span><span class="muted">›</span></div>
           <div class="list-item" onclick="App.go('support')"><span class="icon-round gray">🎧</span><span class="grow">고객센터</span><span class="muted">›</span></div>
+          <div class="list-item" onclick="App.go('verify')"><span class="icon-round gray">🪪</span><span class="grow">본인인증</span>${me.verified ? `<span class="badge ok">${esc(me.verified_label || "인증 완료")}</span>` : `<span class="badge warn">미인증</span>`}<span class="muted">›</span></div>
+          <div class="list-item" onclick="App.go('trust')"><span class="icon-round gray">🛡️</span><span class="grow">서비스 신뢰 정보</span><span class="muted">›</span></div>
           <div class="list-item" onclick="App.go('terms')"><span class="icon-round gray">📄</span><span class="grow">약관 및 정책</span><span class="muted">›</span></div>
+          <div class="list-item" onclick="App.go('recruit')"><span class="icon-round gray">🧑‍⚕️</span><span class="grow">매니저 모집 안내</span><span class="muted">›</span></div>
         </div>
         <button class="btn block mt16" onclick="logout()">Logout</button>
         <p class="tiny muted center mt16">protector v1.0.0 · 데모 버전</p>
@@ -807,7 +810,7 @@
         </div>
         ${g.status === "received" ? `<div class="section-title">지원한 매니저 (${r.applicants.length})</div>
           ${r.applicants.map(a => `<div class="card mb12" onclick="App.go('manager/${a.id}')">
-            <div class="row between"><div class="row"><div class="avatar">${initials(a.activity_name)}</div><div><b>${esc(a.activity_name)}</b><div class="tiny muted">${a.review_count}회 고용 · ★ ${a.rating}</div><div class="row mt8" style="gap:4px;flex-wrap:wrap"><span class="badge ${a.credential_status === "verified" ? "ok" : a.credential_status === "pending" ? "warn" : "gray"}">자격 ${esc(a.credential_label || "체험용·미확인")}</span><span class="badge ${a.insurance_status === "verified" ? "info" : "gray"}">보험 ${esc(a.insurance_label || "체험용·미확인")}</span></div></div></div>
+            <div class="row between"><div class="row"><div class="avatar">${initials(a.activity_name)}</div><div><b>${esc(a.activity_name)}</b><div class="tiny muted">${a.review_count}회 고용 · ★ ${a.rating}</div><div class="row mt8" style="gap:4px;flex-wrap:wrap">${credBadge(a.credential_status, a.credential_label, a.credential_is_demo, "자격")}${credBadge(a.insurance_status, a.insurance_label, a.insurance_is_demo, "보험")}</div></div></div>
               <button class="btn xs primary" onclick="event.stopPropagation();hireGig(${g.id},${a.id})">고용하기</button></div></div>`).join("") || '<div class="empty"><span class="ic">👥</span>아직 지원자가 없습니다.</div>'}` : ""}
         ${g.manager ? `<div class="section-title">담당 매니저</div>${mgrCard(g.manager)}` : ""}
         ${["received", "matched"].includes(g.status) ? `<button class="btn danger block mt16" onclick="cancelGig(${g.id})">구인 취소</button>` : ""}

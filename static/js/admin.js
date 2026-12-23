@@ -277,8 +277,8 @@ async function pageManagers() {
         <td><span class="badge ${m.grade === "베스트" ? "pink" : m.grade === "프로" ? "" : "gray"}">${esc(m.grade)}</span></td>
         <td><b>${esc(m.activity_name || m.name)}</b><div class="tiny muted">${esc(m.name)}</div></td>
         <td>${esc(m.email || "-")}</td><td>${esc(m.phone)}</td><td>★ ${m.rating}</td>
-        <td><span class="badge ${m.credential_status === "verified" ? "" : m.credential_status === "pending" ? "warn" : "gray"}">${esc(m.credential_label || "체험용·미확인")}</span></td>
-        <td><span class="badge ${m.insurance_status === "verified" ? "" : "gray"}">${esc(m.insurance_label || "체험용·미확인")}</span></td>
+        <td><span class="badge ${m.credential_status === "verified" ? "" : m.credential_status === "pending" ? "warn" : "gray"}">${esc(m.credential_label || "미확인")}</span></td>
+        <td><span class="badge ${m.insurance_status === "verified" ? "" : "gray"}">${esc(m.insurance_label || "미확인")}</span></td>
         <td>${m.penalty}회</td>
         <td>${dt(m.created_at)}</td>
         <td>${m.approved ? `<span class="badge">정상</span>` : `<span class="badge warn">승인대기</span>`}</td>
@@ -302,9 +302,9 @@ async function pageManager(id) {
         <div class="kv"><span class="k">경력</span><span class="v">${m.career_years}년</span></div>
         <div class="kv"><span class="k">누적 리뷰</span><span class="v">${m.review_count}건</span></div>
         <div class="kv"><span class="k">패널티</span><span class="v">${m.penalty}회</span></div>
-        <div class="kv"><span class="k">자격 확인 상태</span><span class="v"><span class="badge ${m.credential_status === "verified" ? "" : m.credential_status === "pending" ? "warn" : "gray"}">${esc(m.credential_label || "체험용·미확인")}</span> <span class="badge demo">체험용</span></span></div>
+        <div class="kv"><span class="k">자격 확인 상태</span><span class="v"><span class="badge ${m.credential_status === "verified" ? "" : m.credential_status === "pending" ? "warn" : "gray"}">${esc(m.credential_label || "미확인")}</span> <span class="badge demo">체험용</span></span></div>
         <div class="kv"><span class="k">자격 확인 시점</span><span class="v">${m.credential_checked_at ? dt(m.credential_checked_at) : "-"}</span></div>
-        <div class="kv"><span class="k">배상책임보험</span><span class="v"><span class="badge ${m.insurance_status === "verified" ? "" : "gray"}">${esc(m.insurance_label || "체험용·미확인")}</span> <span class="badge demo">체험용</span></span></div>
+        <div class="kv"><span class="k">배상책임보험</span><span class="v"><span class="badge ${m.insurance_status === "verified" ? "" : "gray"}">${esc(m.insurance_label || "미확인")}</span> <span class="badge demo">체험용</span></span></div>
         <div class="kv"><span class="k">보험 확인 시점</span><span class="v">${m.insurance_checked_at ? dt(m.insurance_checked_at) + (m.insurance_company ? " · " + esc(m.insurance_company) : "") : "-"}</span></div>
         <div class="row mt16" style="gap:6px;flex-wrap:wrap">
           <button class="btn sm primary" onclick="credentialModal(${m.id}, '${esc(m.credential_status || "unverified")}')">자격 확인 상태 변경</button>

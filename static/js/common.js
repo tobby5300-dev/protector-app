@@ -124,7 +124,7 @@ const App = {
     host.innerHTML = `<div class="screen"><div class="empty"><span class="ic">⏳</span>불러오는 중…</div></div>`;
     try {
       const me = await this.loadMe();
-      if (!me && !["login", "findpw", "resetpw", "terms", "verify", "signup", "signupdone", "onboard"].includes(name)) {
+      if (!me && !["login", "findpw", "resetpw", "terms", "term", "verify", "signup", "signupterms", "signupdone", "onboard", "recruit", "trust"].includes(name)) {
         this.me = null; location.hash = "#/login"; return;
       }
       const html = await fn.call(this, args, raw);
@@ -208,6 +208,12 @@ function tabbar(active) {
   }
   const items = [["main", "🏠", "홈"], ["history", "📋", "이용내역"], ["community", "🙋", "커뮤니티"], ["chats", "💬", "채팅"], ["menu", "☰", "메뉴"]];
   return `<nav class="tabbar">${items.map(([k, i, l]) => `<button class="${active === k ? "on" : ""}" onclick="App.go('${k}')"><span class="ic">${i}</span>${l}</button>`).join("")}</nav>`;
+}
+/* 자격·보험 확인 상태 배지: 미확인/확인중/확인완료 정직 표시 */
+function credBadge(status, label, isDemo, prefix) {
+  const map = { verified: ["ok", "확인완료"], pending: ["warn", "확인중"], unverified: ["gray", "미확인"] };
+  const [cls, txt] = map[status] || map.unverified;
+  return `<span class="badge ${cls}">${prefix ? esc(prefix) + " " : ""}${esc(label || txt)}</span>${isDemo ? ' <span class="demo-badge">체험용</span>' : ""}`;
 }
 function needLoginCard() {
   return `<div class="empty"><span class="ic">🔒</span>로그인이 필요합니다.<div class="mt16"><button class="btn primary" onclick="App.go('login')">로그인</button></div></div>`;
@@ -497,13 +503,13 @@ function supportScreens() {
         <div class="h3">${App.portal === "manager" ? "매니저 운영팀에 문의" : "보호자 운영팀에 문의"}</div>
         <p class="small muted mt8" style="margin:0">문의량이 많을 시 답변이 지연될 수 있습니다. 답변은 평일 9:30 ~ 17:00에 등록됩니다.</p>
         ${App.portal === "manager"
-          ? `<button class="btn primary block mt16" onclick="toast('매니저 운영팀 1588-1234 로 연결합니다.')">1:1 문의하기</button>`
+          ? `<button class="btn primary block mt16" onclick="openSupportChat()">1:1 문의하기</button>`
           : `<button class="btn primary block mt16" onclick="openSupportChat()">1:1 문의하기</button>`}
       </div>
       <div class="list mt16">
         <div class="list-item" onclick="App.go('notices')"><span class="icon-round">📢</span><span class="grow">공지사항</span><span class="muted">›</span></div>
         <div class="list-item" onclick="App.go('faq')"><span class="icon-round gray">❓</span><span class="grow">자주 묻는 질문</span><span class="muted">›</span></div>
-        <div class="list-item" onclick="toast('대표번호 1588-1234 로 연결합니다.')"><span class="icon-round gray">📞</span><span class="grow">전화 문의 (1588-1234)</span><span class="muted">›</span></div>
+        <div class="list-item" onclick="App.go('trust')"><span class="icon-round gray">🛡️</span><span class="grow">서비스 신뢰 정보 (전화 문의 준비 중)</span><span class="muted">›</span></div>
       </div>
     </div></div>`);
 
@@ -546,16 +552,77 @@ function supportScreens() {
   App.def("terms", async () => {
     const r = await GET("/api/terms");
     return `<div class="screen">${topbar("약관 및 정책", { back: true })}
-      <div class="scroll">${r.terms.map(t => `<div class="list-item" onclick="App.go('term/${t.id}')"><span class="grow">${esc(t.title)}</span><span class="muted">›</span></div>`).join("")}</div></div>`;
+      <div class="scroll">
+        <div class="demo-note">⚠️ ${esc(r.draft_notice || "초안입니다. 실제 서비스 개시 전 변호사 검토가 필요합니다.")}</div>
+        <div class="list mt12">${r.terms.map(t => `<div class="list-item" onclick="App.go('term/${t.id}')"><span class="grow">${esc(t.title)} <span class="demo-badge">초안</span></span><span class="muted">›</span></div>`).join("")}</div>
+      </div></div>`;
   });
 
   App.def("term", async ([tid]) => {
     const r = await GET(`/api/terms/${tid}`);
     const t = r.term;
     return `<div class="screen">${topbar(t.title, { back: true })}
-      <div class="scroll"><div class="tiny muted">${esc(t.type)} · v${esc(t.version)} · ${esc((t.created_at || "").slice(0, 10))}</div>
+      <div class="scroll"><div class="tiny muted">버전 ${esc(t.version)} · ${esc((t.created_at || "").slice(0, 10))} <span class="demo-badge">초안</span></div>
+        <div class="demo-note mt12">⚠️ ${esc(r.draft_notice || "초안입니다. 실제 서비스 개시 전 변호사 검토가 필요합니다.")}</div>
         <div class="pre mt16" style="line-height:1.75">${esc(t.body)}</div></div></div>`;
   });
+
+  /* 신뢰 정보: 계약 없이 정직하게 공개 가능한 범위만 */
+  App.def("trust", async () => {
+    const r = await GET("/api/trust");
+    const op = r.operator, pr = r.pricing, sf = r.safety;
+    const row = (k, v) => `<div class="row between" style="padding:6px 0"><span class="small muted">${k}</span><b class="small">${esc(v.label)}</b></div>`;
+    return `<div class="screen">
+    ${topbar("서비스 신뢰 정보", { back: true })}
+    <div class="scroll">
+      <div class="h2">${esc(r.service.name)}</div>
+      <p class="small muted mt8">${esc(r.service.description)}</p>
+      <div class="demo-note mt12">⚠️ ${esc(r.service.status)}</div>
+      <div class="section-title">운영자 정보</div>
+      <div class="card">${row("상호", op.business_name)}${row("대표자", op.representative)}${row("사업자등록번호", op.business_number)}${row("주소", op.address)}
+        <p class="tiny muted mt8">${esc(op.note)}</p></div>
+      <div class="section-title">매니저 자격 확인 절차</div>
+      <div class="card"><div class="small" style="line-height:1.9">${r.manager_verification.steps.map(x => esc(x)).join("<br>")}</div>
+        <div class="row mt12" style="gap:6px;flex-wrap:wrap">${credBadge("unverified")}${credBadge("pending")}${credBadge("verified")}</div>
+        <p class="tiny muted mt8">${esc(r.manager_verification.note)}</p></div>
+      <div class="section-title">요금 · 환불 규정 <span class="demo-badge">체험용 모의 요금</span></div>
+      <div class="card"><div class="small" style="line-height:1.9">
+        기본료 ${wonW(pr.base_fare)} (${pr.base_hours}시간 포함) · 추가 시간 시간당 ${wonW(pr.hourly_rate)}<br>
+        거리 요금 km당 ${wonW(pr.per_km)} · 휠체어 ${wonW(pr.wheelchair_fee)}</div>
+        <hr class="hr">${pr.refund_policy.map(x => `<div class="row between" style="padding:4px 0"><span class="small">${esc(x.when)}</span><b class="small">${Math.round(x.refund_rate * 100)}% 환불</b></div>`).join("")}
+        <p class="tiny muted mt8">${esc(pr.note)}</p>
+        <button class="btn xs line mt8" onclick="App.go('term/4')">취소·환불 규정 전문 보기</button></div>
+      <div class="section-title">고객 문의</div>
+      <div class="card">${row("이메일", r.support.email)}${row("전화", r.support.phone)}
+        <div class="small mt8">${esc(r.support.hours)}</div>
+        <p class="tiny muted mt8">${esc(r.support.note)}</p>
+        ${App.me ? `<button class="btn primary block mt12" onclick="App.go('support')">고객센터로 가기</button>` : ""}</div>
+      <div class="section-title">안전 수칙</div>
+      <div class="card"><div class="small" style="line-height:1.9">${sf.rules.map(x => "· " + esc(x)).join("<br>")}</div>
+        <p class="tiny muted mt8">${esc(sf.identity_note)}</p></div>
+      <button class="btn block mt16" onclick="App.go('terms')">약관 및 정책 보기</button>
+    </div></div>`;
+  });
+
+  /* 매니저 모집 안내 (launch-pack/01 요약) */
+  App.def("recruit", async () => `<div class="screen">
+    ${topbar("매니저 모집 안내", { back: true })}
+    <div class="scroll">
+      <div class="h2">병원동행·간병 매니저를<br>모집합니다.</div>
+      <p class="small muted mt12">부모님 병원 모시고 다니는 보호자와 연결해드리는 앱 "프로텍터"입니다. 보호자가 앱으로 예약하면 매니저가 일감을 확인하고 수락하는 방식이에요.</p>
+      <div class="section-title">하는 일</div>
+      <div class="card"><div class="small" style="line-height:1.8">· 병원 동행 (접수·진료·약국)<br>· 간병 보조<br>· 원하는 시간·지역만 선택해 앱에서 일감 수락</div></div>
+      <div class="section-title">자격</div>
+      <div class="card"><div class="small" style="line-height:1.8">· 요양보호사·간병사 자격증 또는 관련 경력 우대<br>· 자격증이 없어도 관련 경력이 있으면 상담 후 결정<br>· 본인 명의 휴대폰으로 본인인증이 가능한 분<br>· 약속 시간을 지킬 수 있는 분 (노쇼 시 활동 제한)</div></div>
+      <div class="section-title">수익 구조 예시 <span class="demo-badge">예시·확정 아님</span></div>
+      <div class="card"><div class="small" style="line-height:1.8">· 병원동행 3시간 기준 보호자 결제 예시 60,000원 → 매니저 지급 48,000원 (80%)<br>· 거리·시간 추가 요금도 같은 비율 적용<br>· 정산: 주 1회 계좌 이체, 3.3% 원천징수 후 지급<br><span class="muted">확정 요금은 상담 시 안내합니다.</span></div></div>
+      <div class="section-title">지원 방법</div>
+      <div class="card"><div class="small" style="line-height:1.8">1. 매니저 회원가입<br>2. 자격증·경력 정보 입력<br>3. 운영자 확인 후 승인되면 일감 수신 시작</div></div>
+      ${App.portal === "manager"
+        ? `<button class="btn primary block mt24" onclick="App.go('signupterms')">매니저로 가입하기</button>`
+        : `<button class="btn primary block mt24" onclick="location.href='/manager#/signupterms'">매니저로 가입하기</button>`}
+      <p class="tiny muted mt16">아직 체험판이라 실제 일감·정산은 이루어지지 않습니다.</p>
+    </div></div>`);
 }
 window.openChat = async (otherId, bid) => {
   try {
@@ -576,28 +643,42 @@ async function openSupportChat() {
 function accountScreens() {
   App.def("account", async () => {
     const me = App.me;
-    const sns = App.sns || { google: false, kakao: true, naver: false };
     return `<div class="screen">${topbar("계정관리", { back: true })}
       <div class="scroll">
         <div class="field"><label>이름</label><input class="input" id="acName" value="${esc(me.name)}"></div>
-        <div class="field"><label>휴대폰번호</label><div class="input-row"><input class="input" id="acPhone" value="${esc(me.phone)}" disabled><button class="btn" onclick="toast('휴대폰번호 변경은 본인인증 후 가능합니다.')">변경</button></div></div>
+        <div class="field"><label>휴대폰번호</label><div class="input-row"><input class="input" id="acPhone" value="${esc(me.phone || "")}" disabled placeholder="미등록"><button class="btn" onclick="toast('휴대폰번호 변경은 본인인증 후 가능합니다.')">변경</button></div></div>
+        <div class="card soft" style="padding:12px 14px"><div class="row between">
+          <span class="small"><b>본인인증</b> ${me.verified ? `<span class="badge ok">${esc(me.verified_label || "본인인증 완료")}</span>` : `<span class="badge warn">미인증</span>`}</span>
+          ${me.verified ? "" : `<button class="btn xs primary" onclick="App.go('verify')">인증하기</button>`}
+        </div>${me.verified && me.verified_at ? `<div class="tiny muted mt8">인증 완료: ${esc(String(me.verified_at).slice(0, 16))}</div>` : `<div class="tiny muted mt8">휴대폰 인증번호로 본인인증을 완료해주세요. 카카오 로그인은 실명 본인인증이 아닙니다.</div>`}</div>
         <div class="field"><label>비밀번호</label><div class="input-row"><input class="input" value="••••••" disabled><button class="btn" onclick="App.go('resetpw')">변경</button></div></div>
         <div class="field"><label>이메일</label><input class="input" id="acEmail" value="${esc(me.email || "")}" placeholder="이메일 입력"></div>
         <hr class="hr">
-        <div class="h3 mb8">SNS 로그인 연결</div>
-        ${[["google", "구글 로그인"], ["kakao", "카카오 로그인"], ["naver", "네이버 로그인"]].map(([k, l]) => `
-          <div class="row between" style="padding:12px 0;border-bottom:1px solid var(--line)">
-            <span>${l}</span><button class="btn xs ${sns[k] ? "ghost" : "line"}" onclick="toggleSns('${k}')">${sns[k] ? "해제" : "연결"}</button></div>`).join("")}
+        <div class="h3 mb8">카카오 로그인 연결</div>
+        <div class="row between" style="padding:12px 0;border-bottom:1px solid var(--line)">
+          <span>카카오 ${me.kakao_linked ? '<span class="badge ok">연결됨</span>' : '<span class="badge gray">미연결</span>'}</span>
+          ${me.kakao_linked
+            ? `<button class="btn xs ghost" onclick="disconnectKakao()">해제</button>`
+            : `<button class="btn xs line" onclick="startKakaoLogin()">연결</button>`}
+        </div>
+        <p class="tiny muted mt8">네이버·구글 간편 로그인은 아직 제공하지 않습니다.</p>
         <button class="btn primary block mt24" onclick="saveAccount()">저장</button>
         <button class="btn danger block mt12" onclick="withdraw()">서비스 해지하기</button>
         <p class="tiny muted center mt16">탈퇴 시 예약·결제·커뮤니티 기록이 모두 삭제됩니다.</p>
       </div></div>`;
   });
 }
-async function toggleSns(k) {
-  App.sns = App.sns || { google: false, kakao: true, naver: false };
-  App.sns[k] = !App.sns[k];
-  try { await POST("/api/me/sns", { provider: k, connect: App.sns[k] }); App.render(); } catch (e) { toast(e.message); }
+async function startKakaoLogin() {
+  try {
+    const r = await GET("/api/auth/kakao/status");
+    if (!r.enabled) return toast("카카오 로그인은 준비 중입니다.");
+    location.href = "/api/auth/kakao?portal=" + App.portal;
+  } catch (e) { toast(e.message); }
+}
+async function disconnectKakao() {
+  if (!(await confirmBox("카카오 연결 해제", "카카오 로그인 연결을 해제하시겠습니까?", "해제하기"))) return;
+  try { await POST("/api/me/kakao/disconnect"); await App.loadMe(true); toast("연결이 해제되었습니다."); App.render(); }
+  catch (e) { toast(e.message); }
 }
 async function saveAccount() {
   try {
@@ -615,6 +696,12 @@ function authScreens() {
   const isMgr = () => App.portal === "manager";
   App.def("login", async () => {
     App.verify = null;
+    const kakao = await GET("/api/auth/kakao/status").catch(() => ({ enabled: false }));
+    const kp = new URLSearchParams(location.search).get("kakao");
+    if (kp && !App._kakaoToasted) {
+      App._kakaoToasted = true;
+      setTimeout(() => toast(kp === "not_ready" ? "카카오 로그인은 준비 중입니다." : "카카오 로그인에 실패했습니다. 다시 시도해주세요."), 300);
+    }
     return `<div class="screen" style="background:linear-gradient(180deg,#fff, var(--brand-tint))">
       <div class="scroll no-nav" style="display:flex;flex-direction:column;justify-content:center;padding-bottom:24px">
         <div class="center mb24"><div class="mark" style="font-size:34px;font-weight:900;color:var(--brand);letter-spacing:-1.5px">protector</div>
@@ -625,13 +712,16 @@ function authScreens() {
           <div class="row between"><label class="check" style="padding:4px 0"><input type="checkbox" id="lgKeep"> 로그인 상태 유지</label>
             <button class="tiny muted" style="border:0;background:none" onclick="App.go('findpw')">비밀번호를 잊어버리셨나요?</button></div>
           <button class="btn primary block mt16" id="lgBtn" onclick="doLogin()">로그인</button>
-          <div class="center mt16"><span class="tiny muted">아직 계정이 없으신가요?</span> <a class="tiny bold pink" href="#/signup">회원가입</a></div>
+          <div class="center mt16"><span class="tiny muted">아직 계정이 없으신가요?</span> <a class="tiny bold pink" href="#/signupterms">회원가입</a></div>
+          <div class="center mt8"><a class="tiny muted" href="#/recruit">병원동행·간병 매니저 모집 안내 ›</a></div>
+          <div class="center mt8"><a class="tiny muted" href="#/trust">서비스 신뢰 정보 (운영자·요금·안전) ›</a></div>
         </div>
         <div class="center mt16"><span class="tiny muted">간편 로그인</span></div>
         <div class="col mt8" style="gap:8px">
-          <button class="btn" onclick="quickLogin('naver')" style="background:#03C75A;color:#fff;border:0">네이버로 1초 로그인/회원가입 <span class="demo-badge">체험용</span></button>
-          <button class="btn" onclick="quickLogin('kakao')" style="background:#FEE500;color:#3C1E1E;border:0">카카오로 1초 로그인/회원가입 <span class="demo-badge">체험용</span></button>
-          <button class="btn" onclick="quickLogin('google')" style="background:#fff;border:1px solid #DADCE0">구글로 1초 로그인/회원가입 <span class="demo-badge">체험용</span></button>
+          ${kakao.enabled
+            ? `<button class="btn" onclick="startKakaoLogin()" style="background:#FEE500;color:#3C1E1E;border:0">카카오로 로그인</button>`
+            : `<button class="btn" onclick="toast('카카오 로그인은 준비 중입니다.')" style="background:#FEE500;color:#3C1E1E;border:0;opacity:.65">카카오로 로그인 <span class="demo-badge">준비 중</span></button>`}
+          <p class="tiny muted center">네이버·구글 간편 로그인은 아직 제공하지 않습니다.</p>
         </div>
         <div class="card soft mt16"><div class="small muted"><span class="demo-badge">체험용</span> 데모 계정 · ${isMgr() ? "매니저 010-2222-3333" : "보호자 010-1234-1234"} / 비밀번호 1234<br>모의 본인인증·모의 결제만 동작합니다.</div></div>
       </div></div>`;
@@ -644,7 +734,7 @@ function authScreens() {
       <div class="field mt16"><label>휴대폰번호</label><div class="input-row"><input class="input" id="fpPhone" placeholder="010-0000-0000" oninput="fmtPhone(this)"><button class="btn" id="fpSend" onclick="sendCode()">인증요청</button></div></div>
       <div id="codeArea" class="hide">
         <div class="field"><label>인증번호</label><div class="input-row"><input class="input" id="fpCode" inputmode="numeric" placeholder="6자리"><span class="btn" id="timer" style="pointer-events:none;min-width:84px">03:00</span></div>
-          <div class="hint">데모 인증번호는 123456 입니다.</div></div>
+          <div class="hint" id="fpDemoHint"></div></div>
         <button class="btn primary block" onclick="verifyCode()">인증하기</button>
       </div>
     </div></div>`);
@@ -663,27 +753,36 @@ function authScreens() {
       <div class="h2">${isMgr() ? "매니저" : "보호자"}이용이 처음입니다.<br>약관내용에 동의해주세요.</div>
       <label class="agree-all check mt16"><input type="checkbox" id="agreeAll" onchange="toggleAll(this.checked)"><b>약관 전체동의</b></label>
       <div class="section-title">필수 약관 전체동의</div>
-      ${[["t1", "[필수] 이용약관 동의"], ["t2", "[필수] 개인정보처리이용동의"], ["t3", "[필수] 제3자개인정보제공동의"]].map(([k, l]) => `<label class="check"><input type="checkbox" class="req" id="${k}">${l}</label>`).join("")}
+      ${[["t1", "[필수] 이용약관 동의", 1], ["t2", "[필수] 개인정보처리이용동의", 2], ["t3", "[필수] 제3자개인정보제공동의", 3]].map(([k, l, tid]) => `<div class="row between"><label class="check" style="flex:1"><input type="checkbox" class="req" id="${k}">${l}</label><button class="btn xs line" onclick="App.go('term/${tid}')">보기</button></div>`).join("")}
+      <div class="row between"><span class="small muted" style="padding:8px 0">취소·환불 규정</span><button class="btn xs line" onclick="App.go('term/4')">보기</button></div>
+      <p class="tiny muted mt8">약관은 초안이며, 실제 서비스 개시 전 변호사 검토가 필요합니다.</p>
       <div class="section-title">선택 약관 전체동의</div>
       <label class="check"><input type="checkbox" id="t4">[선택] 마케팅정보수신동의</label>
       <label class="check"><input type="checkbox" id="t5">이벤트/푸시 알림 설정</label>
       <button class="btn primary block mt24" onclick="agreeNext()">동의하기</button>
     </div></div>`);
 
-  App.def("verify", async () => `<div class="screen">
+  App.def("verify", async () => {
+    const me = App.me;
+    const phone = me?.phone || App.verify?.phone || "";
+    return `<div class="screen">
     ${topbar("본인인증", { back: true })}
     <div class="scroll">
-      <div class="h2">원활한 서비스 이용을 위해<br>본인인증이 필요합니다.</div>
-      <div class="demo-note">${demoBadge()} 모의 본인인증입니다. 실제 SMS 인증번호는 발송되지 않습니다.</div>
-      <div class="col mt24" style="gap:10px">
-        <label class="card row" style="cursor:pointer"><input type="radio" name="vm" value="phone" checked onchange="App.vmethod='phone'"><div><b>휴대폰번호 인증</b><div class="tiny muted">PASS 앱으로 간편 인증 (체험용 모의 인증)</div></div></label>
-        <label class="card row" style="cursor:pointer"><input type="radio" name="vm" value="call" onchange="App.vmethod='call';document.getElementById('callField').classList.remove('hide')"><div><b>전화번호 인증</b><div class="tiny muted">전화번호 인증의 경우, 관리자 승인이 필요합니다.</div></div></label>
+      <div class="h2">휴대폰 인증번호로<br>본인인증을 해주세요.</div>
+      ${me?.verified ? `<div class="card soft mt16"><span class="badge ok">${esc(me.verified_label || "본인인증 완료")}</span><div class="tiny muted mt8">이미 본인인증이 완료된 계정입니다.</div></div>` : ""}
+      <div class="field mt16"><label>휴대폰번호</label><div class="input-row">
+        <input class="input" id="vPhone" placeholder="010-0000-0000" value="${esc(phone)}" oninput="fmtPhone(this)">
+        <button class="btn" id="vSend" onclick="sendPhoneCode()">인증번호 받기</button></div></div>
+      <div id="vCodeArea" class="hide">
+        <div class="field"><label>인증번호</label><div class="input-row">
+          <input class="input" id="vCode" inputmode="numeric" placeholder="6자리">
+          <span class="btn" id="vTimer" style="pointer-events:none;min-width:84px">03:00</span></div>
+          <div class="hint" id="vDemoHint"></div></div>
+        <button class="btn primary block" onclick="confirmPhoneCode()">인증 완료하기</button>
       </div>
-      <div id="callField" class="field mt16 hide"><label>전화번호</label><input class="input" id="vphone" placeholder="010-0000-0000" oninput="fmtPhone(this)"></div>
-      <div class="field mt16"><label>휴대폰번호</label><input class="input" id="vphone2" placeholder="010-0000-0000" value="${esc(App.verify?.phone || "")}" oninput="fmtPhone(this)"></div>
-      <button class="btn primary block mt24" onclick="doVerify()">체험용 모의 인증하기</button>
-      <p class="tiny muted mt16">인증 정보는 본인 확인 목적으로만 사용됩니다.</p>
-    </div></div>`);
+      <p class="tiny muted mt16">인증 정보는 본인 확인 목적으로만 사용됩니다. 문자 발송 연동 전에는 체험용 인증번호가 화면에 표시됩니다.</p>
+    </div></div>`;
+  });
 
   App.def("signup", async () => {
     const type = App.signType || "self";
@@ -694,6 +793,8 @@ function authScreens() {
         <div class="seg">${[["self", "본인(환자)"], ["guardian", "보호자"], ["center", "센터"]].map(([k, l]) => `<button class="${type === k ? "on" : ""}" onclick="App.signType='${k}';App.render()">${l}</button>`).join("")}</div>
         <div class="field mt16"><label>이름</label><input class="input" id="suName" value="${esc(App.verify?.name || "")}" placeholder="이름 입력"></div>
         <div class="field"><label>휴대폰번호</label><input class="input" id="suPhone" value="${esc(App.verify?.phone || "")}" placeholder="010-1234-1234" oninput="fmtPhone(this)"></div>
+        <div class="row between" style="padding:4px 0 8px"><span class="small">본인인증 ${App.verify?.token ? `<span class="badge ok">인증 완료${App.verify.demo ? " (체험용)" : ""}</span>` : `<span class="badge warn">미인증</span>`}</span>
+          ${App.verify?.token ? "" : `<button class="btn xs line" onclick="App.go('verify')">인증하기</button>`}</div>
         <div class="field"><label>비밀번호 *</label><input class="input" id="suPw" type="password" placeholder="영문+숫자 6~14자"><div class="hint">6~14자 입력 (대문자 사용불가)</div></div>
         <div class="field"><label>비밀번호 확인 *</label><input class="input" id="suPw2" type="password" placeholder="비밀번호 확인 입력"></div>
         ${type !== "self" ? `<div class="field"><label>보호자 이름</label><input class="input" id="suGname" placeholder="보호자 이름"></div>
@@ -751,50 +852,77 @@ async function doLogin() {
     App.me = r.user; location.href = r.redirect;
   } catch (e) { toast(e.message); }
 }
-async function quickLogin(provider) {
-  toast(provider.toUpperCase() + " 간편 로그인 (데모 계정으로 로그인합니다)");
-  const phone = App.portal === "manager" ? "010-2222-3333" : "010-1234-1234";
-  try { const r = await POST("/api/auth/login", { portal: App.portal, phone, password: "1234" }); App.me = r.user; location.href = r.redirect; } catch (e) { toast(e.message); }
-}
 function toggleAll(v) { $$(".req, #t4, #t5").forEach(c => c.checked = v); }
 function agreeNext() {
   if (!$$(".req").every(c => c.checked)) return toast("필수 약관에 동의해주세요.");
   App.marketing = $("#t4")?.checked; App.go("verify");
 }
-function doVerify() {
-  const method = document.querySelector("input[name=vm]:checked").value;
-  const phone = ($("#vphone2")?.value || $("#vphone")?.value || "").trim();
-  if (!phone || phone.replace(/\D/g, "").length < 10) return toast("휴대폰번호를 입력해주세요.");
-  POST("/api/auth/verify", { method, phone: phone || $("#suPhone")?.value || "" }).then(r => {
-    App.verify = { phone: r.phone, method }; App.go("signup");
-  }).catch(e => toast(e.message));
+function startCodeTimer(elId) {
+  let left = 180;
+  clearInterval(App.timer);
+  App.timer = setInterval(() => {
+    left--; const t = document.getElementById(elId);
+    if (!t) return clearInterval(App.timer);
+    t.textContent = left > 0 ? `${pad(Math.floor(left / 60))}:${pad(left % 60)}` : "만료됨";
+    if (left <= 0) clearInterval(App.timer);
+  }, 1000);
+}
+async function sendPhoneCode() {
+  const phone = $("#vPhone").value.trim();
+  if (phone.replace(/\D/g, "").length < 10) return toast("휴대폰번호를 입력해주세요.");
+  try {
+    const r = await POST("/api/auth/phone/send", { phone });
+    $("#vCodeArea").classList.remove("hide");
+    $("#vDemoHint").innerHTML = r.demo
+      ? `<span class="demo-badge">체험용</span> 실제 문자는 발송되지 않아요. 인증번호는 <b>${esc(r.demo_code)}</b> 입니다.`
+      : "인증번호를 문자로 보냈습니다.";
+    toast(r.message); startCodeTimer("vTimer");
+  } catch (e) { toast(e.message); }
+}
+async function confirmPhoneCode() {
+  const phone = $("#vPhone").value.trim(), code = $("#vCode").value.trim();
+  if (!code) return toast("인증번호를 입력해주세요.");
+  try {
+    const r = await POST("/api/auth/phone/verify", { phone, code });
+    clearInterval(App.timer);
+    App.verify = { phone, token: r.verify_token, demo: r.demo };
+    toast(r.message);
+    if (App.me) { await App.loadMe(true); App.go("account"); }
+    else App.go("signup");
+  } catch (e) { toast(e.message); }
 }
 async function sendCode() {
   const phone = $("#fpPhone").value;
+  if (phone.replace(/\D/g, "").length < 10) return toast("휴대폰번호를 입력해주세요.");
   try {
-    await POST("/api/auth/find-password", { phone });
+    const r = await POST("/api/auth/phone/send", { phone });
     $("#codeArea").classList.remove("hide");
-    toast("인증번호를 발송했습니다. (데모: 123456)");
-    let left = 180;
-    clearInterval(App.timer);
-    App.timer = setInterval(() => {
-      left--; const t = $("#timer"); if (!t) return clearInterval(App.timer);
-      t.textContent = `${pad(Math.floor(left / 60))}:${pad(left % 60)}`;
-      if (left <= 0) { clearInterval(App.timer); t.textContent = "만료됨"; }
-    }, 1000);
+    $("#fpDemoHint").innerHTML = r.demo
+      ? `<span class="demo-badge">체험용</span> 실제 문자는 발송되지 않아요. 인증번호는 <b>${esc(r.demo_code)}</b> 입니다.`
+      : "인증번호를 문자로 보냈습니다.";
+    toast(r.message); startCodeTimer("timer");
   } catch (e) { toast(e.message); }
 }
-function verifyCode() {
-  App.resetPhone = $("#fpPhone").value; App.resetCode = $("#fpCode").value;
-  if (App.resetCode !== "123456") return toast("인증번호가 올바르지 않습니다.");
-  App.go("resetpw");
+async function verifyCode() {
+  const phone = $("#fpPhone").value, code = $("#fpCode").value.trim();
+  if (!code) return toast("인증번호를 입력해주세요.");
+  try {
+    const r = await POST("/api/auth/phone/verify", { phone, code });
+    clearInterval(App.timer);
+    App.resetPhone = phone; App.resetToken = r.verify_token;
+    toast(r.message); App.go("resetpw");
+  } catch (e) { toast(e.message); }
 }
 async function resetPw() {
   const p1 = $("#np1").value, p2 = $("#np2").value;
   if (p1 !== p2) return toast("비밀번호가 일치하지 않습니다.");
   try {
-    await POST("/api/auth/reset-password", { phone: App.resetPhone, code: App.resetCode || "123456", password: p1 });
-    toast("비밀번호가 변경되었습니다."); App.go("login");
+    if (App.me && !App.resetToken) { // 로그인 상태 비밀번호 변경: 인증 먼저
+      toast("본인인증을 먼저 완료해주세요."); return App.go("verify");
+    }
+    await POST("/api/auth/reset-password", { phone: App.resetPhone, verify_token: App.resetToken, password: p1 });
+    App.resetToken = null;
+    toast("비밀번호가 변경되었습니다."); App.go(App.me ? "account" : "login");
   } catch (e) { toast(e.message); }
 }
 async function doSignup() {
@@ -802,7 +930,7 @@ async function doSignup() {
     portal: App.portal, account_type: App.signType || "self",
     name: $("#suName").value.trim(), phone: $("#suPhone").value, password: $("#suPw").value,
     guardian_name: $("#suGname")?.value.trim(), guardian_phone: $("#suGphone")?.value,
-    marketing: App.marketing, verify_method: App.verify?.method || "phone",
+    marketing: App.marketing, phone_verify_token: App.verify?.token || null,
     required_terms: true,
   };
   if (d.password !== $("#suPw2").value) return toast("비밀번호가 일치하지 않습니다.");

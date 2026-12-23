@@ -98,7 +98,7 @@
   };
 
   /* ---------- job detail ---------- */
-  const credBadge = (m) => m ? `<span class="badge ${m.credential_status === "verified" ? "ok" : m.credential_status === "pending" ? "warn" : "gray"}">자격 ${esc(m.credential_label || "체험용·미확인")}</span><span class="badge ${m.insurance_status === "verified" ? "info" : "gray"}">보험 ${esc(m.insurance_label || "체험용·미확인")}</span>` : "";
+  const mgrCredBadges = (m) => m ? `${credBadge(m.credential_status, m.credential_label, m.credential_is_demo, "자격")}${credBadge(m.insurance_status, m.insurance_label, m.insurance_is_demo, "보험")}` : "";
   App.def("job", async ([kind, jid]) => {
     const r = await GET(`/api/manager/jobs/${kind}/${jid}`);
     const j = r.job;
@@ -526,7 +526,10 @@
           <div class="list-item" onclick="App.go('community')"><span class="icon-round gray">🙋</span><span class="grow">커뮤니티</span><span class="muted">›</span></div>
           <div class="list-item" onclick="App.go('revenue')"><span class="icon-round gray">💰</span><span class="grow">수익관리</span><span class="muted">›</span></div>
           <div class="list-item" onclick="App.go('support')"><span class="icon-round gray">🎧</span><span class="grow">고객센터</span><span class="muted">›</span></div>
+          <div class="list-item" onclick="App.go('verify')"><span class="icon-round gray">🪪</span><span class="grow">본인인증</span>${me.verified ? `<span class="badge ok">${esc(me.verified_label || "인증 완료")}</span>` : `<span class="badge warn">미인증</span>`}<span class="muted">›</span></div>
+          <div class="list-item" onclick="App.go('trust')"><span class="icon-round gray">🛡️</span><span class="grow">서비스 신뢰 정보</span><span class="muted">›</span></div>
           <div class="list-item" onclick="App.go('terms')"><span class="icon-round gray">📄</span><span class="grow">약관 및 정책</span><span class="muted">›</span></div>
+          <div class="list-item" onclick="App.go('recruit')"><span class="icon-round gray">🧑‍⚕️</span><span class="grow">매니저 모집 안내</span><span class="muted">›</span></div>
         </div>
         <button class="btn block mt16" onclick="logout()">Logout</button>
       </div>
@@ -541,18 +544,18 @@
       <div class="scroll">
         <div class="row"><div class="avatar lg">${initials(p.activity_name)}</div><div><b class="h3">${esc(p.activity_name)}</b><div class="small muted">${esc(p.title)}</div>
           <div class="row mt8" style="gap:6px">${p.grade !== "일반" ? `<span class="badge">${esc(p.grade)}</span>` : `<span class="badge gray">일반</span>`}<span class="tiny muted">★ ${p.rating} (${p.review_count})</span></div>
-          <div class="row mt8" style="gap:4px;flex-wrap:wrap"><span class="badge ${p.credential_status === "verified" ? "ok" : p.credential_status === "pending" ? "warn" : "gray"}">자격 ${esc(p.credential_label || "체험용·미확인")}</span><span class="badge ${p.insurance_status === "verified" ? "info" : "gray"}">보험 ${esc(p.insurance_label || "체험용·미확인")}</span></div></div></div>
+          <div class="row mt8" style="gap:4px;flex-wrap:wrap">${credBadge(p.credential_status, p.credential_label, p.credential_is_demo, "자격")}${credBadge(p.insurance_status, p.insurance_label, p.insurance_is_demo, "보험")}</div></div></div>
         <p class="small muted mt12">${esc(p.intro)}</p>
         <div class="card soft mt12" style="padding:12px 14px">
-          <div class="row between" style="padding:4px 0"><span class="small">자격 확인 상태</span><span class="badge ${p.credential_status === "verified" ? "ok" : p.credential_status === "pending" ? "warn" : "gray"}">${esc(p.credential_label || "체험용·미확인")}</span></div>
-          <div class="tiny muted">${p.credential_checked_at ? "확인 시점: " + esc(String(p.credential_checked_at).slice(0, 10)) : "관리자 확인 전입니다."} <span class="demo-inline">체험용</span></div>
+          <div class="row between" style="padding:4px 0"><span class="small">자격 확인 상태</span>${credBadge(p.credential_status, p.credential_label, p.credential_is_demo)}</div>
+          <div class="tiny muted">${p.credential_checked_at ? "확인 시점: " + esc(String(p.credential_checked_at).slice(0, 10)) : "관리자 확인 전입니다."} ${p.credential_is_demo ? '<span class="demo-inline">체험용 예시 데이터</span>' : ""}</div>
           <hr class="hr" style="margin:8px 0">
-          <div class="row between" style="padding:4px 0"><span class="small">배상책임보험 가입</span><span class="badge ${p.insurance_status === "verified" ? "info" : "gray"}">${esc(p.insurance_label || "체험용·미확인")}</span></div>
-          <div class="tiny muted">${p.insurance_checked_at ? "확인 시점: " + esc(String(p.insurance_checked_at).slice(0, 10)) + (p.insurance_company ? " · " + esc(p.insurance_company) : "") : "보험 가입 확인 전입니다."} <span class="demo-inline">체험용</span></div>
+          <div class="row between" style="padding:4px 0"><span class="small">배상책임보험 가입</span>${credBadge(p.insurance_status, p.insurance_label, p.insurance_is_demo)}</div>
+          <div class="tiny muted">${p.insurance_checked_at ? "확인 시점: " + esc(String(p.insurance_checked_at).slice(0, 10)) + (p.insurance_company ? " · " + esc(p.insurance_company) : "") : "보험 가입 확인 전입니다."} ${p.credential_is_demo ? '<span class="demo-inline">체험용 예시 데이터</span>' : ""}</div>
         </div>
         <div class="section-title">경력</div><div class="card">${(p.careers || []).map(c => `<div class="kv"><span class="k">${esc(c.title)}</span><span class="v small">${esc(c.start)} ~ ${c.current ? "현재" : esc(c.end || "")}</span></div>`).join("") || '<div class="muted small">등록된 경력이 없습니다.</div>'}</div>
         <div class="section-title">학력</div><div class="card">${(p.educations || []).map(e => `<div class="kv"><span class="k">${esc(e.school)}</span><span class="v small">${esc(e.major || "")}</span></div>`).join("") || '<div class="muted small">등록된 학력이 없습니다.</div>'}</div>
-        <div class="section-title">자격증</div><div class="card">${(p.certs || []).map(c => `<div class="row between" style="padding:6px 0"><span>📄 ${esc(c)}</span><span class="badge ok">인증</span></div>`).join("") || '<div class="muted small">등록된 자격증이 없습니다.</div>'}</div>
+        <div class="section-title">자격증</div><div class="card">${(p.certs || []).map(c => `<div class="row between" style="padding:6px 0"><span>📄 ${esc(c)}</span>${credBadge(p.credential_status, null, p.credential_is_demo)}</div>`).join("") || '<div class="muted small">등록된 자격증이 없습니다.</div>'}</div>
         <button class="btn primary block mt16" onclick="editProfile()">프로필 수정</button>
       </div></div>`;
   });
