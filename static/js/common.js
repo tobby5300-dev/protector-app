@@ -86,7 +86,7 @@ function promptBox(title, { placeholder = "", multiline = false, okLabel = "확�
 }
 
 /* ---------------- app shell / router ---------------- */
-const demoBannerHTML = () => `<div class="demo-banner" role="note"><span class="ic">🧪</span><span><b>체험용 데모</b> · 실제 결제·본인인증·문자/알림톡·119 신고는 외부로 전송되지 않습니다.</span></div>`;
+const demoBannerHTML = () => `<div class="demo-banner" role="note"><span class="ic">🧪</span><span><b>체험용 데모</b> · 실제 결제·본인인증·문자/알림톡·119 신고는 외부로 전송되지 않습니다.<br>실제 이름·병명·주소 등 개인정보는 입력하지 마세요.</span></div>`;
 const demoBadge = (txt = "체험용") => `<span class="demo-badge">${esc(txt)}</span>`;
 const App = {
   portal: document.body.classList.contains("portal-manager") ? "manager" : (document.body.classList.contains("portal-admin") ? "admin" : "guardian"),
@@ -734,7 +734,7 @@ function authScreens() {
             : `<button class="btn" onclick="toast('카카오 로그인은 준비 중입니다.')" style="background:#FEE500;color:#3C1E1E;border:0;opacity:.65">카카오로 로그인 <span class="demo-badge">준비 중</span></button>`}
           <p class="tiny muted center">네이버·구글 간편 로그인은 아직 제공하지 않습니다.</p>
         </div>
-        <div class="card soft mt16"><div class="small muted"><span class="demo-badge">체험용</span> 데모 계정 · ${isMgr() ? "매니저 010-2222-3333" : "보호자 010-1234-1234"} / 비밀번호 1234<br>모의 본인인증·모의 결제만 동작합니다.</div></div>
+        <div class="card soft mt16"><div class="small muted"><span class="demo-badge">체험용</span> 데모 계정 · ${isMgr() ? "매니저 010-2222-3333" : "보호자 010-1234-1234"} / 비밀번호 1234<br>모의 본인인증·모의 결제만 동작합니다.<br><b>실제 이름·병명·주소 등 개인정보는 입력하지 마세요.</b></div></div>
       </div></div>`;
   });
 

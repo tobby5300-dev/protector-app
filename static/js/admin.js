@@ -71,7 +71,7 @@ function shell(title, body) {
       <div class="logout"><button class="btn block" onclick="logout()">Logout</button></div>
     </aside>
     <div class="main">
-      <div class="demo-banner" role="note">🧪 <b>체험용 데모</b> · 실제 결제·본인인증·알림톡·119 신고는 외부로 전송되지 않으며 로컬 DB에만 저장됩니다.</div>
+      <div class="demo-banner" role="note">🧪 <b>체험용 데모</b> · 실제 결제·본인인증·알림톡·119 신고는 외부로 전송되지 않으며 로컬 DB에만 저장됩니다. 실제 이름·병명·주소 등 개인정보는 입력하지 마세요.</div>
       <div class="top">
         <div class="page">${esc(title)}</div><div class="spacer"></div>
         <button class="bell" onclick="openNotifications()">🔔<span class="dot" id="bellDot" style="display:none"></span></button>
