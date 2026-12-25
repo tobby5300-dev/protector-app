@@ -114,14 +114,14 @@ const App = {
     await this.render();
     this.demoBar();
   },
-  async render() {
+  async render(soft = false) {
     const raw = location.hash.replace(/^#\/?/, "") || "main";
     const parts = raw.split("?")[0].split("/");
     const name = parts[0] || "main";
     const args = parts.slice(1);
     const fn = this.screens[name] || this.screens[this.home];
     const host = $("#app");
-    host.innerHTML = `<div class="screen"><div class="empty"><span class="ic">⏳</span>불러오는 중…</div></div>`;
+    if (!soft) host.innerHTML = `<div class="screen"><div class="empty"><span class="ic">⏳</span>불러오는 중…</div></div>`;
     try {
       const me = await this.loadMe();
       if (!me && !["login", "findpw", "resetpw", "terms", "term", "verify", "signup", "signupterms", "signupdone", "onboard", "recruit", "trust"].includes(name)) {
@@ -134,8 +134,19 @@ const App = {
         if (/<div class="screen"[^>]*>/.test(out)) out = out.replace(/<div class="screen"[^>]*>/, (m) => m + demoBannerHTML());
         else out = demoBannerHTML() + out;
       }
+      const prevScroll = soft ? ($(".scroll", host)?.scrollTop || 0) : 0;
       host.innerHTML = out;
-      const sc = $(".scroll", host); if (sc) sc.scrollTop = 0;
+      const sc = $(".scroll", host); if (sc) sc.scrollTop = prevScroll;
+      // 새로고침 없이 이어지는 흐름: 실시간 위치 5초, 모집/예약 상세 10초 자동 갱신
+      clearInterval(this.pollTimer);
+      const pollMs = name === "live" ? 5000 : (["main", "booking"].includes(name) ? 10000 : 0);
+      if (pollMs && this.me) {
+        const curHash = location.hash;
+        this.pollTimer = setInterval(() => {
+          if (location.hash !== curHash || document.hidden) return;
+          this.render(true);
+        }, pollMs);
+      }
       if (this.after[name]) this.after[name](args);
       this.badges();
       this.sosFab(name);

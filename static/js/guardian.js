@@ -243,7 +243,7 @@
         <div class="card">
           ${linesHtml}
           <div class="quote-total"><b>최종 금액</b><span class="amt">${wonW(qt.total)}</span></div>
-          <div class="tiny muted mt8">${esc(qt.breakdown || "")}</div>
+          <div class="tiny muted mt8">${esc(qt.breakdown || "")}${qt.estimated_travel_label ? ` · ${esc(qt.estimated_travel_label)}` : ""}</div>
         </div>
         <div class="card soft mt12">
           <div class="row between"><span>결제수단</span><button class="btn xs" onclick="pickPay()">${card ? esc(`${card.brand} ****${card.last4}`) : "카드 선택"} ›</button></div>
@@ -553,6 +553,14 @@
       ${tabbar("main")}
     </div>`;
   });
+
+  window.completeTrip = async (bid) => {
+    try {
+      const r = await POST(`/api/bookings/${bid}/complete`, {});
+      toast(`동행 완료 확인 · 최종 ${wonW(r.final_amount)}${r.extra_amount ? ` (추가금 ${wonW(r.extra_amount)} 포함)` : ""} · 체험용 모의 결제`, 3600);
+      App.go(`review/${bid}`);
+    } catch (e) { toast(e.message, 3200); }
+  };
 
   /* ---------- review ---------- */
   App.def("review", async ([bid]) => {

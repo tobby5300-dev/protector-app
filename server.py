@@ -104,20 +104,23 @@ def quote(distance_km=0, care_hours=3, wheelchair="없음"):
     except Exception: dist=0
     try: hours=float(care_hours)
     except Exception: hours=3
-    base=30000; extra_hours=max(0.0,hours-3); time_fee=int(extra_hours*10000)
-    dist_fee=int(max(10000, round(dist)*1000)) if dist>0 else 0
-    wheelchair_fee=5000 if wheelchair not in ("없음","",None) else 0
+    st=load_settings()
+    base=int(float(st["base_fare"])); min_h=float(st["min_hours"]); hourly=int(float(st["hourly_rate"])); per_km=int(float(st["per_km"]))
+    extra_hours=max(0.0,hours-min_h); time_fee=int(extra_hours*hourly)
+    dist_fee=int(max(10000, round(dist)*per_km)) if dist>0 else 0
+    wheelchair_fee=int(float(st["wheelchair_fee"])) if wheelchair not in ("없음","",None) else 0
     total=base+time_fee+dist_fee+wheelchair_fee
-    lines=[{"key":"base_fare","label":"기본료","amount":base,"detail":"3시간 포함"},
-           {"key":"time_fee","label":"시간 요금","amount":time_fee,"detail":f"{extra_hours:g}시간 × 10,000원"},
-           {"key":"distance_fee","label":"거리 요금","amount":dist_fee,"detail":f"{dist:g}km × 1,000원(최소 10,000원)"},
+    lines=[{"key":"base_fare","label":"기본료","amount":base,"detail":f"{min_h:g}시간 포함"},
+           {"key":"time_fee","label":"시간 요금","amount":time_fee,"detail":f"{extra_hours:g}시간 × {hourly:,}원"},
+           {"key":"distance_fee","label":"거리 요금","amount":dist_fee,"detail":f"{dist:g}km × {per_km:,}원(최소 10,000원)"},
            {"key":"extra_fee","label":"추가 요금","amount":wheelchair_fee,"detail":"휠체어" if wheelchair_fee else "해당 없음"}]
     return {"amount":total,"total":total,"subtotal":total,"base":base,"base_fare":base,"time_fee":time_fee,
             "distance_fee":dist_fee,"extra_fee":wheelchair_fee,"wheelchair_fee":wheelchair_fee,"discount":0,
-            "distance_km":dist,"hours":hours,"extra_hours":extra_hours,"hourly_rate":10000,"min_hours":3.0,
-            "per_km":1000,"coupon":None,"lines":lines,"is_demo":True,"demo":True,
+            "distance_km":dist,"hours":hours,"extra_hours":extra_hours,"hourly_rate":hourly,"min_hours":min_h,
+            "per_km":per_km,"coupon":None,"lines":lines,"is_demo":True,"demo":True,
             "breakdown":f"기본료 {base:,}원 + 시간 요금 {time_fee:,}원 + 거리 요금 {dist_fee:,}원",
             "demo_notice":"체험용 모의 결제 — 실제 카드사 청구는 없습니다.",
+            "estimated_travel_minutes":int(round(dist*3)) if dist>0 else 0,"estimated_travel_label":f"예상 이동 약 {int(round(dist*3))}분 (체험용 추정)",
             "refund_policy":[{"hours_before":24,"refund_rate":1.0},{"hours_before":12,"refund_rate":0.5},{"hours_before":0,"refund_rate":0}]}
 
 def refund_rate(booking):
@@ -127,6 +130,54 @@ def refund_rate(booking):
     except Exception:
         hours = 999
     return 1.0 if hours>=24 else (0.5 if hours>=12 else 0.0)
+
+# ---------- 참고 계획 반영: 보안/권한 헬퍼 ----------
+RESERVED_NAMES = ("관리자","운영자","고객센터","protector","프로텍터","admin","administrator","system","시스템")
+def reserved_name(name):
+    n = re.sub(r"\s+","",str(name or "")).lower()
+    return any(r.lower() in n for r in RESERVED_NAMES)
+def mask_person_name(name):
+    n=str(name or "환자").strip()
+    return (n[0]+"○"*(len(n)-1)) if len(n)>1 else "○"
+def mask_addr(addr):
+    parts=str(addr or "").split()
+    return " ".join(parts[:2])+" (상세 주소는 고용 후 공개)" if parts else "고용 후 공개"
+def mask_phone(ph):
+    d=re.sub(r"\D","",str(ph or ""))
+    return f"{d[:3]}-****-{d[-4:]}" if len(d)>=7 else ""
+def mask_booking_pre_hire(eb):
+    """고용 전 매니저에게는 환자 정보·정확한 주소를 숨긴다."""
+    out=dict(eb)
+    out["patient_name"]=mask_person_name(eb.get("patient_name"))
+    out["from_addr"]=mask_addr(eb.get("from_addr")); out["home_addr"]=mask_addr(eb.get("home_addr"))
+    out["request_note"]="고용 후 공개"; out["clinical_note"]=None; out["checkin_code"]=None
+    pat=dict(eb.get("patient") or {})
+    pat.update({"name":out["patient_name"],"address":mask_addr(pat.get("address")),"phone":"","lat":None,"lng":None})
+    out["patient"]=pat
+    g=dict(eb.get("guardian") or {}); g["phone"]=mask_phone(g.get("phone")); out["guardian"]=g
+    out["privacy_masked"]=True
+    return out
+def mask_gig_pre_hire(eg):
+    out=dict(eg)
+    out["patient_name"]=mask_person_name(eg.get("patient_name"))
+    out["address"]=mask_addr(eg.get("address")); out["room"]="고용 후 공개"; out["precautions"]="고용 후 공개"
+    g=dict(eg.get("guardian") or {}); g["phone"]=mask_phone(g.get("phone")); out["guardian"]=g
+    out["privacy_masked"]=True
+    return out
+SETTINGS_DEFAULTS = {"auto_approve_manager":"0","base_fare":"30000","cancel_free_hours":"24","cancel_partial_hours":"12",
+    "cancel_partial_rate":"50","checkin_radius_m":"200","daily_rate":"150000","extra_fee":"5000",
+    "fee_rate":"10","hourly_rate":"10000","incentive_best":"5","incentive_pro":"3",
+    "min_amount":"30000","min_hours":"3","per_km":"1000","region_change_allowed":"1",
+    "sos_cancel_grace_seconds":"10","wheelchair_fee":"5000"}
+def load_settings():
+    cur=db.get("settings",1) or {}
+    return {**SETTINGS_DEFAULTS, **{k:str(v) for k,v in cur.items() if k in SETTINGS_DEFAULTS}}
+def close_applications(manager_id, booking_id=None, gig_id=None):
+    for a in db.all("applications"):
+        if booking_id is not None and a.get("booking_id")!=booking_id: continue
+        if gig_id is not None and a.get("gig_id")!=gig_id: continue
+        a["status"]="hired" if a.get("manager_id")==manager_id else "closed"
+        db.put("applications",a["id"],a)
 
 # ---------- response shapes (matched to frontend JS / original deployment) ----------
 DEMO_FEATURES = {
@@ -507,12 +558,19 @@ class H(BaseHTTPRequestHandler):
         if len(body) >= 512 and self._accepts_gzip() and content_type.startswith(_COMPRESSIBLE):
             return gzip.compress(body, compresslevel=6), True
         return body, False
+    def _sec_headers(self):
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("X-Frame-Options","SAMEORIGIN")
+        self.send_header("Referrer-Policy","same-origin")
+        self.send_header("Permissions-Policy","geolocation=(self), camera=(), microphone=()")
+        if self.headers.get("X-Forwarded-Proto")=="https":
+            self.send_header("Strict-Transport-Security","max-age=31536000; includeSubDomains")
     def send_json(self, code, obj, cookie=None):
         body = json.dumps(obj, ensure_ascii=False).encode()
         body, gz = self._maybe_gzip(body, "application/json")
         self.send_response(code)
         self.send_header("Content-Type","application/json; charset=utf-8")
-        self.send_header("Cache-Control","no-store")
+        self.send_header("Cache-Control","no-store"); self._sec_headers()
         self.send_header("Vary","Accept-Encoding")
         if gz: self.send_header("Content-Encoding","gzip")
         if cookie: self.send_header("Set-Cookie", cookie)
@@ -520,13 +578,14 @@ class H(BaseHTTPRequestHandler):
         if self.command != "HEAD": self.wfile.write(body)
     def send_redirect(self, location, cookie=None):
         self.send_response(302)
-        self.send_header("Location", location)
+        self.send_header("Location", location); self._sec_headers()
         if cookie: self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length","0"); self.end_headers()
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
+        self._raw_body = self.rfile.read(n) if n else b""
         if not n: return {}
-        try: return json.loads(self.rfile.read(n) or b"{}")
+        try: return json.loads(self._raw_body or b"{}")
         except Exception: return {}
     def session_user(self):
         m = re.search(r"session=([A-Za-z0-9_-]+)", self.headers.get("Cookie",""))
@@ -592,6 +651,8 @@ class H(BaseHTTPRequestHandler):
                 "my_events":[sos_shape(x) for x in db.all("sos") if u0 and x.get("user_id")==u0["id"]]})
         u = self.require()
         if not u: return
+        if u.get("status") in ("suspended","withdrawn") and path not in ("/api/me",):
+            return self.send_json(403,{"ok":False,"message":"이용이 정지된 계정입니다."})
         if path.startswith("/api/admin") and u.get("role")!="admin":
             return self.send_json(403,{"ok":False,"message":"관리자 권한이 필요합니다."})
         return self.api(method, path, qs, data, u)
@@ -627,13 +688,13 @@ class H(BaseHTTPRequestHandler):
         if etag in (self.headers.get("If-None-Match") or ""):
             self.send_response(304)
             self.send_header("ETag", etag)
-            self.send_header("Cache-Control", cache_control)
+            self.send_header("Cache-Control", cache_control); self._sec_headers()
             self.send_header("Vary","Accept-Encoding")
             self.send_header("Content-Length","0"); self.end_headers()
             return
         self.send_response(200)
         self.send_header("Content-Type", ctype)
-        self.send_header("Cache-Control", cache_control)
+        self.send_header("Cache-Control", cache_control); self._sec_headers()
         if os.path.basename(fp)=="sw.js":
             self.send_header("Service-Worker-Allowed", "/")
         self.send_header("ETag", etag)
@@ -656,6 +717,8 @@ class H(BaseHTTPRequestHandler):
         user = next((x for x in db.all("users") if x.get("phone")==phone), None)
         if not user or not check_pw(pw, user.get("password","")):
             return self.send_json(401,{"ok":False,"message":"휴대폰번호 또는 비밀번호가 올바르지 않습니다."})
+        if user.get("status") in ("suspended","withdrawn"):
+            return self.send_json(403,{"ok":False,"message":"이용이 정지된 계정입니다. 고객센터에 문의해주세요."})
         cookie = self.session_cookie(user)
         redirect = {"admin":"/admin","manager":"/manager"}.get(user.get("role"),"/")
         return self.send_json(200,{"ok":True,"demo":True,"demo_notice":DEMO_NOTICE,"redirect":redirect,"user":public_user(user)},cookie=cookie)
@@ -798,15 +861,18 @@ class H(BaseHTTPRequestHandler):
         phone = str(data.get("phone","")).strip()
         if not phone or not data.get("password"):
             return self.send_json(400,{"ok":False,"message":"휴대폰번호와 비밀번호를 입력해주세요."})
+        if reserved_name(data.get("name")):
+            return self.send_json(400,{"ok":False,"message":"사용할 수 없는 이름입니다. 다른 이름을 입력해주세요."})
         if any(x.get("phone")==phone for x in db.all("users")):
             return self.send_json(409,{"ok":False,"message":"이미 가입된 번호입니다."})
         uid = db.next_id("users")
-        user = {"id":uid,"role":data.get("portal","guardian"),"portal":data.get("portal","guardian"),
+        portal = data.get("portal") if data.get("portal") in ("guardian","manager") else "guardian"
+        user = {"id":uid,"role":portal,"portal":portal,
                 "account_type":data.get("account_type","self"),
                 "guardian_name":data.get("guardian_name"),"guardian_phone":data.get("guardian_phone"),
                 "marketing":1 if data.get("marketing") else 0,
                 "name":data.get("name","회원"),"phone":phone,"email":data.get("email",""),
-                "status":"active","created_at":now(),"password":hash_pw(str(data["password"]))}
+                "status":"pending" if portal=="manager" else "active","created_at":now(),"password":hash_pw(str(data["password"]))}
         demo_v = self.consume_phone_token(data.get("phone_verify_token"), phone)
         if demo_v is not None:
             user.update({"verified":True,"verified_at":now(),"verified_demo":demo_v,"verified_phone":phone})
@@ -836,6 +902,8 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200,{"ok":True,"demo":True,"user":public_user(tuser)},cookie=cookie)
         if path=="/api/me":
             if method=="PATCH":
+                if "name" in data and reserved_name(data.get("name")):
+                    return self.send_json(400,{"ok":False,"message":"사용할 수 없는 이름입니다."})
                 for k in ("name","email","guardian_name","guardian_phone","marketing","account_type"):
                     if k in data: u[k]=data[k]
                 db.put("users",uid,u)
@@ -887,25 +955,61 @@ class H(BaseHTTPRequestHandler):
             items = [enrich_booking(b) for b in bs]
             return self.send_json(200,{"ok":True,"bookings":items,"items":items})
         if path=="/api/bookings" and method=="POST":
+            if u.get("role") not in ("guardian","admin"):
+                return self.send_json(403,{"ok":False,"message":"보호자 계정으로 예약해주세요."})
+            idem = str(data.get("idempotency_key") or "")
+            if idem:
+                prev = next((b for b in db.all("bookings") if b.get("guardian_id")==uid and b.get("idempotency_key")==idem), None)
+                if prev:
+                    return self.send_json(200,{"ok":True,"booking":enrich_booking(prev),"duplicate":True,
+                        "recommended":self.recommended_managers(),"demo":True,"demo_notice":DEMO_NOTICE})
+            # 금액·상태·매니저 등 서버 결정 항목은 클라이언트 값을 받지 않는다 (금액 조작 방지)
             q = quote(data.get("distance_km",7.1), data.get("care_hours",data.get("hours",3)), data.get("wheelchair","없음"))
+            if data.get("amount") is not None and int(data["amount"]) != q["total"]:
+                return self.send_json(400,{"ok":False,"message":"결제 금액이 견적과 다릅니다. 견적을 다시 확인해주세요.","quote":q})
             bid = db.next_id("bookings")
-            b = {**data,"id":bid,"code":f"WD-2026{bid:04d}","guardian_id":uid,"manager_id":data.get("manager_id"),
+            allow = ("booking_date","depart_time","treat_time","care_hours","wheelchair","request_note",
+                     "from_addr","to_addr","home_addr","distance_km","patient_id","patient_name",
+                     "preferred_manager_id","coupon_id","card_id","pay_method","form_type","service","kind")
+            b = {k:data[k] for k in allow if k in data}
+            b.update({"id":bid,"code":f"WD-2026{bid:04d}","guardian_id":uid,"manager_id":None,
                  "patient_id":data.get("patient_id"),"patient_name":data.get("patient_name","성춘향"),
                  "status":"received","version":1,"amount":q["total"],"total":q["total"],"quote_snapshot":q,
                  "quote":q,"quote_json":json.dumps(q,ensure_ascii=False),"created_at":now(),
+                 "payment_status":"paid","payment_demo":True,"extra_amount":0,"final_amount":q["total"],
+                 "idempotency_key":idem or None,
                  "booking_date":data.get("booking_date",data.get("date","")),"depart_time":data.get("depart_time",data.get("time","13:00")),
                  "from_addr":data.get("from_addr",(data.get("from") or {}).get("address","") if isinstance(data.get("from"),dict) else data.get("from","")),
-                 "to_addr":data.get("to_addr",(data.get("to") or {}).get("address","") if isinstance(data.get("to"),dict) else data.get("to",""))}
+                 "to_addr":data.get("to_addr",(data.get("to") or {}).get("address","") if isinstance(data.get("to"),dict) else data.get("to",""))})
             db.put("bookings",bid,b); self.notify(uid,"예약이 접수됐습니다","체험용 예약 접수입니다.")
-            return self.send_json(201,{"ok":True,"booking":enrich_booking(b),"demo":True,"demo_notice":DEMO_NOTICE})
+            return self.send_json(201,{"ok":True,"booking":enrich_booking(b),"recommended":self.recommended_managers(),
+                "demo":True,"demo_notice":DEMO_NOTICE})
         if path=="/api/history":
             bs = [enrich_booking(b) for b in db.all("bookings") if b.get("guardian_id")==uid]
             return self.send_json(200,{"ok":True,"items":bs,"bookings":bs,"tab":qs.get("tab","all")})
-        m = re.match(r"^/api/bookings/(\d+)(?:/(cancel|cancel-preview|hire|rebook|review|report|applicants|location))?(?:/(share|cancel))?$", path)
+        m = re.match(r"^/api/bookings/(\d+)(?:/(cancel|cancel-preview|hire|rebook|review|report|applicants|location|complete))?(?:/(share|cancel))?$", path)
         if m:
             b = db.get("bookings", m.group(1))
             if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
             act = m.group(2); sub = m.group(3)
+            is_owner = b.get("guardian_id")==uid; is_mgr = b.get("manager_id")==uid; is_admin = u["role"]=="admin"
+            if act in ("cancel","cancel-preview","hire","rebook","review","applicants","complete") and not (is_owner or is_admin):
+                return self.send_json(403,{"ok":False,"message":"본인 예약만 처리할 수 있습니다."})
+            if act in (None,"report") and not (is_owner or is_mgr or is_admin):
+                return self.send_json(403,{"ok":False,"message":"해당 예약의 보호자·매니저만 볼 수 있습니다."})
+            if act=="complete":
+                if b.get("status") not in ("completed",) and not b.get("return_at"):
+                    return self.send_json(409,{"ok":False,"message":"귀가 완료 후 확인할 수 있습니다."})
+                final = int(b.get("final_amount") or b.get("amount",0))
+                if data.get("amount") is not None and int(data["amount"]) != final:
+                    return self.send_json(400,{"ok":False,"message":"결제 금액이 최종 금액과 다릅니다.","final_amount":final})
+                if not b.get("guardian_confirmed_at"):
+                    b["guardian_confirmed_at"]=now(); b["status"]="completed"; b["payment_status"]="paid"
+                    db.put("bookings",b["id"],b)
+                    if b.get("manager_id"): self.notify(b["manager_id"],"동행 완료가 확인됐습니다","체험용 정산 예정입니다.")
+                return self.send_json(200,{"ok":True,"booking":enrich_booking(b),"final_amount":final,
+                    "extra_amount":int(b.get("extra_amount") or 0),"demo":True,
+                    "message":"동행 완료가 확인됐습니다. (체험용 모의 결제)"})
             if act=="location":
                 if method!="POST": return self.send_json(405,{"ok":False,"message":"POST만 지원합니다."})
                 if b.get("manager_id")!=uid:
@@ -943,16 +1047,34 @@ class H(BaseHTTPRequestHandler):
                 b["manager_id"]=None; b["status"]="received"; db.put("bookings",b["id"],b)
                 return self.send_json(200,{"ok":True,"booking":enrich_booking(b)})
             if act=="hire":
-                return self.accept_booking(b, data.get("manager_id") or uid, data.get("version"))
+                mid = data.get("manager_id")
+                mgr = db.get("users",mid) if mid else None
+                if not mgr or mgr.get("role")!="manager":
+                    return self.send_json(400,{"ok":False,"message":"고용할 매니저를 선택해주세요."})
+                return self.accept_booking(b, mid, data.get("version"))
             if act=="rebook":
                 nb = dict(b); nb["id"]=db.next_id("bookings"); nb["status"]="received"; nb["manager_id"]=None
                 nb["created_at"]=now(); db.put("bookings",nb["id"],nb)
                 return self.send_json(201,{"ok":True,"booking":enrich_booking(nb)})
             if act=="review":
+                if b.get("status")!="completed":
+                    return self.send_json(409,{"ok":False,"message":"완료된 동행에만 리뷰를 남길 수 있습니다."})
+                try: rating=int(data.get("rating",5))
+                except Exception: rating=0
+                if not (1<=rating<=5):
+                    return self.send_json(400,{"ok":False,"message":"별점은 1~5 사이로 선택해주세요."})
+                if any(r.get("booking_id")==b["id"] for r in db.all("reviews")):
+                    return self.send_json(409,{"ok":False,"message":"이미 리뷰를 작성했습니다."})
                 rid = db.next_id("reviews")
                 rv = {"id":rid,"booking_id":b["id"],"manager_id":b.get("manager_id"),"guardian_id":uid,
-                      "rating":data.get("rating",5),"body":data.get("body",""),"created_at":now()}
+                      "rating":rating,"body":str(data.get("body",""))[:1000],"created_at":now()}
                 db.put("reviews",rid,rv); b["has_review"]=True; db.put("bookings",b["id"],b)
+                mgr = db.get("users",b.get("manager_id")) if b.get("manager_id") else None
+                if mgr:
+                    revs=[r for r in db.all("reviews") if r.get("manager_id")==mgr["id"]]
+                    prof=dict(mgr.get("profile") or {})
+                    prof["rating"]=round(sum(r.get("rating",0) for r in revs)/len(revs),1)
+                    prof["review_count"]=len(revs); mgr["profile"]=prof; db.put("users",mgr["id"],mgr)
                 return self.send_json(201,{"ok":True,"review":rv})
             if act=="report":
                 return self.send_json(200,{"ok":True,"demo":True,"share_url":f"/#/report/{b['id']}",
@@ -962,8 +1084,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(200,{"ok":True,"booking":enrich_booking(b),"applicants":self.applicant_list(apps)})
             eb = enrich_booking(b)
             return self.send_json(200,{"ok":True,"booking":eb,"checkin":eb.get("checkin"),"checkin_code":eb.get("checkin_code"),
-                "timeline":timeline(eb),"applications":[],"alimtalk_logs":[],"compensation_logs":[],
-                "report":None,"review":next((r for r in db.all("reviews") if r.get("booking_id")==b["id"]),None),
+                "timeline":timeline(eb),
+                "applications":self.applicant_list([a for a in db.all("applications") if a.get("booking_id")==b["id"]]) if (is_owner or is_admin) else [],
+                "alimtalk_logs":[],"compensation_logs":[],
+                "report":next((r for r in db.all("reports_care") if r.get("booking_id")==b["id"]),None),"review":next((r for r in db.all("reviews") if r.get("booking_id")==b["id"]),None),
                 "sos":[sos_shape(s) for s in db.all("sos") if s.get("booking_id")==b["id"]],
                 "demo_notice":DEMO_NOTICE})
         m = re.match(r"^/api/live/(\d+)$", path)
@@ -992,29 +1116,57 @@ class H(BaseHTTPRequestHandler):
                 "timeline":timeline(eb),"demo_notice":DEMO_NOTICE})
         # gigs (간병 구인)
         if path=="/api/gigs" and method=="POST":
+            if u.get("role") not in ("guardian","admin"):
+                return self.send_json(403,{"ok":False,"message":"보호자 계정으로 구인해주세요."})
             gid = db.next_id("gigs")
-            g = {**data,"id":gid,"guardian_id":uid,"status":"received","created_at":now()}
+            allow=("start_date","end_date","start_time","end_time","shift","shift_start","shift_end","ward","room",
+                   "place","hospital","address","care_scope","care_scope_labels","daily_rate","patient_name",
+                   "patient_gender","patient_age","precautions","note","form_type","kind")
+            g = {k:data[k] for k in allow if k in data}
+            g.update({"id":gid,"guardian_id":uid,"manager_id":None,"status":"received","created_at":now()})
             db.put("gigs",gid,g)
-            return self.send_json(201,{"ok":True,"gig":enrich_gig(g),"demo":True,"demo_notice":DEMO_NOTICE})
+            return self.send_json(201,{"ok":True,"gig":enrich_gig(g),"recommended":self.recommended_managers(),
+                "demo":True,"demo_notice":DEMO_NOTICE})
         if path=="/api/gigs" and method=="GET":
-            gs = [enrich_gig(g) for g in db.all("gigs")]
+            if u["role"]=="admin": raw=db.all("gigs")
+            elif u["role"]=="manager": raw=[g for g in db.all("gigs") if g.get("status")=="received" or g.get("manager_id")==uid]
+            else: raw=[g for g in db.all("gigs") if g.get("guardian_id")==uid]
+            gs=[]
+            for g in raw:
+                eg=enrich_gig(g)
+                if u["role"]=="manager" and g.get("manager_id")!=uid: eg=mask_gig_pre_hire(eg)
+                gs.append(eg)
             return self.send_json(200,{"ok":True,"gigs":gs,"items":gs})
         m = re.match(r"^/api/gigs/(\d+)(?:/(hire|cancel))?$", path)
         if m:
             g = db.get("gigs",m.group(1))
             if not g: return self.send_json(404,{"ok":False,"message":"구인을 찾을 수 없습니다."})
+            is_owner=g.get("guardian_id")==uid; is_mgr=g.get("manager_id")==uid; is_admin=u["role"]=="admin"
+            if m.group(2) in ("hire","cancel") and not (is_owner or is_admin):
+                return self.send_json(403,{"ok":False,"message":"본인 구인만 처리할 수 있습니다."})
             if m.group(2)=="hire":
-                g["manager_id"]=data.get("manager_id"); g["status"]="matched"; db.put("gigs",g["id"],g)
+                mgr=db.get("users",data.get("manager_id")) if data.get("manager_id") else None
+                if not mgr or mgr.get("role")!="manager" or mgr.get("status")!="active":
+                    return self.send_json(403,{"ok":False,"message":"활동 중인 매니저만 고용할 수 있습니다."})
+                if g.get("status")!="received":
+                    return self.send_json(409,{"ok":False,"message":"이미 마감된 구인입니다."})
+                g["manager_id"]=mgr["id"]; g["status"]="matched"; db.put("gigs",g["id"],g)
+                close_applications(mgr["id"], gig_id=g["id"]); self.notify(mgr["id"],"간병 매니저로 확정됐습니다","구인 상세를 확인해주세요.")
             elif m.group(2)=="cancel":
                 g["status"]="cancelled"; g["cancel_reason"]=data.get("reason"); db.put("gigs",g["id"],g)
+            elif not (is_owner or is_mgr or is_admin or (u["role"]=="manager" and g.get("status")=="received")):
+                return self.send_json(403,{"ok":False,"message":"볼 수 없는 구인입니다."})
             apps = [a for a in db.all("applications") if a.get("gig_id")==g["id"]]
-            return self.send_json(200,{"ok":True,"gig":enrich_gig(g),"applicants":self.applicant_list(apps),"review":None})
+            eg=enrich_gig(g)
+            if u["role"]=="manager" and g.get("manager_id")!=uid: eg=mask_gig_pre_hire(eg)
+            return self.send_json(200,{"ok":True,"gig":eg,
+                "applicants":self.applicant_list(apps) if (is_owner or is_admin) else [],"review":None})
         # manager
         if path in ("/api/manager/bookings","/api/manager/feed"):
             tab = qs.get("tab","all")
             allb = [enrich_booking(b) for b in db.all("bookings")]
             if path.endswith("feed"):
-                items = [b for b in allb if b.get("status")=="received"]
+                items = [mask_booking_pre_hire(b) for b in allb if b.get("status")=="received"]
                 for b in items:
                     b["applied"] = any(a.get("booking_id")==b["id"] and a.get("manager_id")==uid for a in db.all("applications"))
                     b["estimated_income"] = int(b.get("amount",0)*0.9)
@@ -1030,6 +1182,8 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200,{"ok":True,"items":items,"bookings":items,"tab":tab})
         if path=="/api/manager/profile":
             if method in ("POST","PATCH"):
+                if reserved_name(data.get("activity_name")):
+                    return self.send_json(400,{"ok":False,"message":"사용할 수 없는 활동명입니다."})
                 prof = dict(u.get("profile") or {})
                 for k,v in data.items():
                     if k not in ("password","role","id"): prof[k]=v
@@ -1061,43 +1215,161 @@ class H(BaseHTTPRequestHandler):
                        "name":b.get("patient_name","환자"),"status":b.get("status",""),"type":"walk"}
                       for b in db.all("bookings") if b.get("manager_id")==uid and str(b.get("booking_date","")).startswith(month)]
             return self.send_json(200,{"ok":True,"month":month,"events":events})
+        m = re.match(r"^/api/manager/bookings/(\d+)/report$", path)
+        if m and method=="POST":
+            b = db.get("bookings",m.group(1))
+            if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
+            if b.get("manager_id")!=uid:
+                return self.send_json(403,{"ok":False,"message":"담당 매니저만 리포트를 등록할 수 있습니다."})
+            # multipart(사진 포함) / JSON 모두 허용. 사진은 메타데이터만 저장(체험용), 개수·크기·형식 제한.
+            fields={}; photos=[]
+            ctype=self.headers.get("Content-Type","")
+            if "multipart/form-data" in ctype:
+                raw=self._raw_body or b""
+                boundary=ctype.split("boundary=")[-1].strip().strip('"')
+                for part in raw.split(("--"+boundary).encode()):
+                    if b"\r\n\r\n" not in part: continue
+                    head,content=part.split(b"\r\n\r\n",1)
+                    content=content.rstrip(b"\r\n-")
+                    nm=re.search(rb'name="([^"]+)"',head)
+                    if not nm: continue
+                    name=nm.group(1).decode()
+                    fn=re.search(rb'filename="([^"]*)"',head)
+                    if fn and fn.group(1):
+                        photos.append({"filename":fn.group(1).decode(errors="ignore")[:80],"size":len(content),
+                                       "magic":content[:8]})
+                    else:
+                        fields.setdefault(name,[]).append(content.decode(errors="ignore"))
+            else:
+                fields={k:[str(v)] for k,v in data.items()}
+            lines=[x.strip() for x in (fields.get("summary",[""])[0]).split("\n") if x.strip()]
+            if not lines or len(lines)>3:
+                return self.send_json(400,{"ok":False,"message":"진료 핵심 메모는 1~3줄로 입력해주세요."})
+            if len(photos)>6:
+                return self.send_json(400,{"ok":False,"message":"사진은 최대 6장까지 올릴 수 있습니다."})
+            mine=[r for r in db.all("reports_care") if r.get("manager_id")==uid]
+            if sum(len(r.get("photos") or []) for r in mine)+len(photos)>100:
+                return self.send_json(429,{"ok":False,"message":"업로드 한도를 초과했습니다."})
+            kinds=fields.get("photo_kinds",[])
+            photo_meta=[]
+            for i,ph in enumerate(photos):
+                if ph["size"]>5*1024*1024:
+                    return self.send_json(400,{"ok":False,"message":"사진은 장당 5MB 이하만 올릴 수 있습니다."})
+                magic=ph["magic"]
+                is_img=magic.startswith(b"\xff\xd8") or magic.startswith(b"\x89PNG") or magic.startswith(b"GIF8") or magic[4:8]==b"ftyp" or b"WEBP" in magic
+                if not is_img:
+                    return self.send_json(400,{"ok":False,"message":"이미지 파일만 업로드할 수 있습니다."})
+                photo_meta.append({"kind":kinds[i] if i<len(kinds) else "prescription",
+                    "kind_label":{"prescription":"처방전","receipt":"영수증","appointment":"예약증"}.get(kinds[i] if i<len(kinds) else "","처방전"),
+                    "size":ph["size"],"url":"","demo":True})
+            existing=next((r for r in db.all("reports_care") if r.get("booking_id")==b["id"]),None)
+            rid=existing["id"] if existing else db.next_id("reports_care")
+            rep={"id":rid,"booking_id":b["id"],"manager_id":uid,"patient_name":b.get("patient_name"),
+                 "lines":lines,"precautions":fields.get("precautions",[""])[0][:1000],
+                 "next_visit_date":fields.get("next_visit_date",[""])[0],
+                 "med_times":[{"label":l,"time":fields[k][0]} for k,l in
+                     (("med_morning","아침"),("med_lunch","점심"),("med_evening","저녁")) if fields.get(k,[""])[0]],
+                 "photos":photo_meta,"demo":True,"created_at":now()}
+            db.put("reports_care",rid,rep); b["has_report"]=True; db.put("bookings",b["id"],b)
+            self.notify(b.get("guardian_id"),"진료 리포트가 등록됐습니다","체험용 리포트입니다.")
+            return self.send_json(201,{"ok":True,"report":rep,"demo":True})
         m = re.match(r"^/api/manager/bookings/(\d+)/(cancel|checkin|return-error|status)$", path)
         if m:
             b = db.get("bookings",m.group(1))
             if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
+            if b.get("manager_id")!=uid:
+                return self.send_json(403,{"ok":False,"message":"담당 매니저만 처리할 수 있습니다."})
             act = m.group(2)
-            if act=="cancel": b["status"]="cancelled"; b["cancel_reason"]=data.get("reason")
-            elif act=="checkin": b["checkin_at"]=now(); b["checkin_method"]=data.get("method","code"); b["has_checkin"]=True
-            elif act=="status": b["status"]=data.get("status",b.get("status"))
+            if act=="cancel":
+                b["status"]="cancelled"; b["cancel_reason"]=data.get("reason"); b["canceled_by"]="manager"
+                b["refund_rate"]=100; b["refund_amount"]=int(b.get("amount",0))
+                b["refund"]={"amount":b["refund_amount"],"rate":100,"tier":100}
+                self.notify(b.get("guardian_id"),"매니저 사정으로 취소됐습니다","전액 환불(체험용) 처리됩니다.")
+            elif act=="checkin":
+                if data.get("method")=="code" and str(data.get("code","")) != str(b.get("checkin_code") or "2468"):
+                    return self.send_json(400,{"ok":False,"message":"현장 인증 코드가 올바르지 않습니다."})
+                b["checkin_at"]=now(); b["checkin_method"]=data.get("method","code"); b["has_checkin"]=True
+            elif act=="return-error":
+                b["return_error_reason"]=data.get("reason"); b["return_error_at"]=now()
+                self.notify(b.get("guardian_id"),"귀가 오류가 접수됐습니다",str(data.get("reason") or ""))
+            elif act=="status":
+                step=data.get("status")
+                if step=="note":
+                    b["clinical_note"]=str(data.get("note") or "")[:2000]
+                elif step in ("pickup","arrived","exam_start","exam_end","returned"):
+                    field={"pickup":"pickup_at","arrived":"arrive_at","exam_start":"exam_start_at",
+                           "exam_end":"exam_end_at","returned":"return_at"}[step]
+                    if not b.get(field): b[field]=now()  # 같은 단계 재전송은 한 번만 기록
+                    if step=="pickup":
+                        b["started_at"]=b.get("started_at") or b[field]; b["status"]="in_progress"
+                    elif step=="returned":
+                        b["status"]="completed"; b["ended_at"]=b[field]
+                        # 추가금: 실제 소요가 예약 시간을 넘으면 30분 단위 올림 × 시간요금 (서버 계산)
+                        try:
+                            t0=datetime.strptime(str(b.get("pickup_at") or b.get("started_at")),"%Y-%m-%d %H:%M:%S")
+                            t1=datetime.strptime(str(b[field]),"%Y-%m-%d %H:%M:%S")
+                            elapsed_h=(t1-t0).total_seconds()/3600
+                        except Exception: elapsed_h=0
+                        over=max(0.0, elapsed_h-float(b.get("care_hours") or 3))
+                        import math as _math
+                        extra=int(_math.ceil(over*2)/2*int(float(load_settings()["hourly_rate"]))) if over>0 else 0
+                        b["extra_amount"]=extra; b["final_amount"]=int(b.get("amount",0))+extra
+                    else:
+                        b["status"]="in_progress"
+                    labels={"pickup":"환자 픽업 완료","arrived":"병원 도착","exam_start":"진료 시작",
+                            "exam_end":"진료 완료","returned":"귀가 완료"}
+                    self.notify(b.get("guardian_id"),labels[step],"체험용 알림입니다.")
+                else:
+                    return self.send_json(400,{"ok":False,"message":"알 수 없는 진행 단계입니다."})
             db.put("bookings",b["id"],b)
             return self.send_json(200,{"ok":True,"booking":enrich_booking(b),"demo":True})
         m = re.match(r"^/api/manager/gigs/(\d+)/care$", path)
         if m:
             g = db.get("gigs",m.group(1))
             if not g: return self.send_json(404,{"ok":False})
+            if g.get("manager_id")!=uid:
+                return self.send_json(403,{"ok":False,"message":"담당 매니저만 처리할 수 있습니다."})
             g["status"]="in_progress" if data.get("action")=="start" else "completed"
             db.put("gigs",g["id"],g)
             return self.send_json(200,{"ok":True,"gig":enrich_gig(g)})
         m = re.match(r"^/api/manager/jobs/([^/]+)/(\d+)(?:/(accept|apply|hide))?$", path)
         if m:
             kind, jid, act = m.group(1), int(m.group(2)), m.group(3)
+            if u.get("role")!="manager":
+                return self.send_json(403,{"ok":False,"message":"매니저 계정만 지원할 수 있습니다."})
+            if act in ("accept","apply") and u.get("status")!="active":
+                return self.send_json(403,{"ok":False,"message":"승인된 매니저만 지원할 수 있습니다."})
             if kind=="care":
                 g = db.get("gigs",jid)
                 if not g: return self.send_json(404,{"ok":False,"message":"구인을 찾을 수 없습니다."})
                 if act in ("accept","apply"):
-                    aid = db.next_id("applications")
-                    db.put("applications",aid,{"id":aid,"gig_id":jid,"manager_id":uid,"status":"applied"})
-                    if act=="accept": g["manager_id"]=uid; g["status"]="matched"; db.put("gigs",jid,g)
-                return self.send_json(200,{"ok":True,"gig":enrich_gig(g),
-                    "applicants":self.applicant_list([a for a in db.all("applications") if a.get("gig_id")==jid])})
+                    if g.get("status")!="received":
+                        return self.send_json(409,{"ok":False,"message":"이미 마감된 구인입니다."})
+                    if not any(a.get("gig_id")==jid and a.get("manager_id")==uid for a in db.all("applications")):
+                        aid = db.next_id("applications")
+                        db.put("applications",aid,{"id":aid,"gig_id":jid,"manager_id":uid,"status":"applied","created_at":now()})
+                        self.notify(g.get("guardian_id"),"간병 지원자가 생겼습니다","지원자를 확인해주세요.")
+                    if act=="accept":
+                        g["manager_id"]=uid; g["status"]="matched"; db.put("gigs",jid,g)
+                        close_applications(uid, gig_id=jid)
+                eg=enrich_gig(g)
+                if g.get("manager_id")!=uid: eg=mask_gig_pre_hire(eg)
+                return self.send_json(200,{"ok":True,"gig":eg,"applicants":[]})
             b = db.get("bookings",jid)
             if not b: return self.send_json(404,{"ok":False,"message":"예약을 찾을 수 없습니다."})
             if act=="accept": return self.accept_booking(b, uid, data.get("version"))
             if act=="apply":
-                aid = db.next_id("applications")
-                db.put("applications",aid,{"id":aid,"booking_id":jid,"manager_id":uid,"status":"applied"})
-                b["applicant_count"]=b.get("applicant_count",0)+1; db.put("bookings",jid,b)
-            return self.send_json(200,{"ok":True,"booking":enrich_booking(b)})
+                if b.get("status")!="received":
+                    return self.send_json(409,{"ok":False,"message":"이미 마감된 예약입니다."})
+                if not any(a.get("booking_id")==jid and a.get("manager_id")==uid for a in db.all("applications")):
+                    aid = db.next_id("applications")
+                    db.put("applications",aid,{"id":aid,"booking_id":jid,"manager_id":uid,"status":"applied","created_at":now()})
+                    b["applicant_count"]=sum(1 for a in db.all("applications") if a.get("booking_id")==jid and a.get("status")=="applied")
+                    db.put("bookings",jid,b)
+                    self.notify(b.get("guardian_id"),"지원한 매니저가 생겼습니다","지원자를 확인해주세요.")
+            eb=enrich_booking(b)
+            if b.get("manager_id")!=uid: eb=mask_booking_pre_hire(eb)
+            return self.send_json(200,{"ok":True,"booking":eb})
         # patients / managers
         if path=="/api/patients":
             if method=="POST":
@@ -1132,6 +1404,9 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200,{"ok":True,"cards":cards})
         m = re.match(r"^/api/cards/(\d+)$", path)
         if m:
+            card=db.get("cards",m.group(1))
+            if not card or card.get("user_id")!=uid:
+                return self.send_json(404,{"ok":False,"message":"카드를 찾을 수 없습니다."})
             if method=="DELETE": db.delete("cards",m.group(1))
             return self.send_json(200,{"ok":True})
         if path=="/api/coupons":
@@ -1152,6 +1427,8 @@ class H(BaseHTTPRequestHandler):
         if m:
             s = db.get("sos",m.group(1))
             if not s: return self.send_json(404,{"ok":False,"message":"SOS를 찾을 수 없습니다."})
+            if s.get("user_id")!=uid and u["role"]!="admin":
+                return self.send_json(403,{"ok":False,"message":"본인 SOS만 처리할 수 있습니다."})
             act = m.group(2)
             if act=="ack": s["status"]="acknowledged"; s["ack_at"]=now()
             elif act=="cancel": s["status"]="cancelled"
@@ -1169,7 +1446,9 @@ class H(BaseHTTPRequestHandler):
             db.put("chats",cid,c)
             return self.send_json(201,{"ok":True,"chat":enrich_chat(c,uid),"chat_id":cid})
         if path=="/api/chats/delete" and method=="POST":
-            for cid in data.get("ids",[]): db.delete("chats",cid)
+            for cid in data.get("ids",[]):
+                c=db.get("chats",cid)
+                if c and uid in c.get("participants",[]): db.delete("chats",cid)
             return self.send_json(200,{"ok":True})
         if path=="/api/support/chat" and method=="POST":
             existing = next((c for c in db.all("chats") if c.get("is_support") and uid in c.get("participants",[])),None)
@@ -1181,6 +1460,8 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r"^/api/chats/(\d+)/messages$", path)
         if m:
             cid = int(m.group(1)); chat = db.get("chats",cid)
+            if not chat or (uid not in chat.get("participants",[]) and u["role"]!="admin"):
+                return self.send_json(403,{"ok":False,"message":"참여 중인 채팅만 볼 수 있습니다."})
             if method=="POST":
                 mid = db.next_id("messages")
                 msg = {"id":mid,"chat_id":cid,"sender_id":uid,"sender_role":u.get("role"),
@@ -1202,7 +1483,7 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r"^/api/notifications/(\d+)/read$", path)
         if m:
             n = db.get("notifications",m.group(1))
-            if n: n["read"]=True; n["is_read"]=1; db.put("notifications",n["id"],n)
+            if n and n.get("user_id")==uid: n["read"]=True; n["is_read"]=1; db.put("notifications",n["id"],n)
             return self.send_json(200,{"ok":True})
         # community / support content
         if path=="/api/community/categories":
@@ -1258,6 +1539,10 @@ class H(BaseHTTPRequestHandler):
                                    "notices":[],"faqs":[],"terms":[],"cards":[],"coupons":[],"gigs":[],"reports":[],
                                    "categories":[],"places":[],"results":[],"history":[],"searches":[],"keywords":[],key:[]})
 
+    def recommended_managers(self, limit=3):
+        mgrs=[m for m in db.all("users") if m.get("role")=="manager" and m.get("status")=="active"]
+        mgrs.sort(key=lambda m:-((m.get("profile") or {}).get("rating",0)))
+        return [manager_profile(m) for m in mgrs[:limit]]
     def applicant_list(self, apps):
         out = []
         for a in apps:
@@ -1275,6 +1560,9 @@ class H(BaseHTTPRequestHandler):
                                     "text":title,"link":None,"is_read":0,"read":False,"created_at":now()})
 
     def accept_booking(self, b, manager_id, version=None):
+        mgr = db.get("users",manager_id)
+        if not mgr or mgr.get("role")!="manager" or mgr.get("status")!="active":
+            return self.send_json(403,{"ok":False,"message":"활동 중인 매니저만 고용할 수 있습니다."})
         if b.get("status") not in ("requested","received") or (version is not None and int(version)!=b.get("version",1)):
             return self.send_json(409,{"ok":False,"message":"이미 수락된 예약입니다."})
         # overlap guard for the manager
@@ -1283,7 +1571,9 @@ class H(BaseHTTPRequestHandler):
                and other.get("booking_date")==b.get("booking_date") and other.get("depart_time")==b.get("depart_time"):
                 return self.send_json(409,{"ok":False,"message":"같은 시간에 이미 예약이 있습니다."})
         b["status"]="matched"; b["manager_id"]=manager_id; b["version"]=b.get("version",1)+1
-        db.put("bookings",b["id"],b)
+        db.put("bookings",b["id"],b); close_applications(manager_id, booking_id=b["id"])
+        self.notify(manager_id,"매니저로 확정됐습니다","예약 상세를 확인해주세요.")
+        self.notify(b.get("guardian_id"),"도우미가 확정되었습니다","체험용 매칭입니다.")
         return self.send_json(200,{"ok":True,"booking":enrich_booking(b)})
 
     def admin(self, path, method, data, qs=None):
@@ -1356,14 +1646,11 @@ class H(BaseHTTPRequestHandler):
                           {"key":"sos","label":"SOS 기록","retention_days":365,"auto":True,
                            "basis":"안전사고 대응 기록","scope":"sos","trigger":"보관기간 경과 시 자동 파기"}]})
         if path=="/api/admin/settings":
-            settings = {"auto_approve_manager":"0","base_fare":"30000","cancel_free_hours":"24","cancel_partial_hours":"12",
-                        "cancel_partial_rate":"50","checkin_radius_m":"200","daily_rate":"150000","extra_fee":"5000",
-                        "fee_rate":"10","hourly_rate":"10000","incentive_best":"5","incentive_pro":"3",
-                        "min_amount":"30000","min_hours":"3","per_km":"1000","region_change_allowed":"1",
-                        "sos_cancel_grace_seconds":"10","wheelchair_fee":"5000"}
+            settings = load_settings()
             if method in ("POST","PATCH"):
                 for k in settings:
                     if k in data: settings[k]=str(data[k])
+                db.put("settings",1,settings)
             return self.send_json(200,{"ok":True,"settings":settings,
                 "compensation_policy":{"late":[
                     {"key":"on_time","label":"정시 또는 10분 미만 지각","min_late":None,"max_late":10,"deduction_rate":0,"refund_rate":0,"rule":"10분 미만 지각은 감액·환불 없음"},
