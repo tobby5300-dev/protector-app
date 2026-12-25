@@ -5,20 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#E6007E">
   <title>protector — 병원동행 매니저 · 간병인 매칭</title>
+  <link rel="preload" href="/static/css/app.css" as="style">
+  <link rel="preload" href="/static/js/common.js" as="script">
+  <link rel="preload" href="/static/js/guardian.js" as="script">
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚕</text></svg>">
-<link rel="manifest" href="/static/manifest.json"><meta name="apple-mobile-web-app-capable" content="yes"></head>
+<link rel="manifest" href="/static/manifest.json"><meta name="apple-mobile-web-app-capable" content="yes"><style>.boot-spin{width:34px;height:34px;border-radius:50%;border:4px solid #f3c6dd;border-top-color:#E6007E;margin:14px auto 4px;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}.boot-msg{font-size:13px;color:#8a8a93;text-align:center}</style>
+</head>
 <body class="portal-guardian">
   <div class="phone" id="phone">
     <div id="app">
       <div class="screen"><div class="splash">
         <div class="mark">protector</div>
         <div class="sub">병원동행 매니저 · 간병인 매칭 서비스</div>
-        <div class="foot">© cosmo. All rights reserved.</div>
+        <div class="boot-spin" aria-label="불러오는 중"></div><div class="boot-msg">불러오는 중이에요…</div><div class="foot">© cosmo. All rights reserved.</div>
       </div></div>
     </div>
   </div>
   <script src="/static/js/common.js"></script>
   <script src="/static/js/guardian.js"></script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(){});});}</script>
 </body>
 </html>

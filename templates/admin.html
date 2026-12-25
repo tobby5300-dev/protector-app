@@ -4,15 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>protector admin — 관리자</title>
+  <link rel="preload" href="/static/css/admin.css" as="style">
+  <link rel="preload" href="/static/js/admin.js" as="script">
   <link rel="stylesheet" href="/static/css/admin.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛠</text></svg>">
-<link rel="manifest" href="/static/manifest.json"><meta name="apple-mobile-web-app-capable" content="yes"></head>
+<link rel="manifest" href="/static/manifest.json"><meta name="apple-mobile-web-app-capable" content="yes"><style>.boot-spin{width:34px;height:34px;border-radius:50%;border:4px solid #f3c6dd;border-top-color:#E6007E;margin:14px auto 4px;animation:bootspin .8s linear infinite}@keyframes bootspin{to{transform:rotate(360deg)}}.boot-msg{font-size:13px;color:#8a8a93;text-align:center}</style>
+</head>
 <body class="portal-admin">
-  <div id="root"></div>
+  <div id="root"><div style="padding:48px 20px;text-align:center"><div class="boot-spin"></div><div class="boot-msg">관리자 화면을 불러오는 중이에요…</div></div></div>
   <div id="toast"></div>
   <script>
     window.ADMIN_PORTAL = true;
   </script>
   <script src="/static/js/admin.js"></script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(){});});}</script>
 </body>
 </html>

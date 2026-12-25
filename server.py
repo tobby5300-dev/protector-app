@@ -598,7 +598,10 @@ class H(BaseHTTPRequestHandler):
 
     def serve_page(self, path):
         pages = {"/":"guardian.html","/manager":"manager.html","/admin":"admin.html"}
-        if path in pages:
+        if path == "/sw.js":
+            # 서비스워커는 루트에서 서빙해야 전체 경로를 제어할 수 있다
+            fp = os.path.join(ROOT,"static","sw.js")
+        elif path in pages:
             fp = os.path.join(ROOT,"templates",pages[path])
         elif path.startswith("/static/"):
             fp = os.path.join(ROOT, path.lstrip("/"))
@@ -631,6 +634,8 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", cache_control)
+        if os.path.basename(fp)=="sw.js":
+            self.send_header("Service-Worker-Allowed", "/")
         self.send_header("ETag", etag)
         self.send_header("Vary","Accept-Encoding")
         if gz: self.send_header("Content-Encoding","gzip")
